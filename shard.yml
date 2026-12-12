@@ -1,0 +1,33 @@
+name: matter-manager
+version: 0.1.0
+
+description: |
+  Installs, configures and monitors Matter bridge containers, and pairs them with home controllers
+
+crystal: ">= 1.22.0"
+
+dependencies:
+  action-controller:
+    github: spider-gazelle/action-controller
+    version: ~> 9.6
+  multi_auth:
+    github: msa7/multi_auth
+    branch: master
+  sqlite3:
+    github: crystal-lang/crystal-sqlite3
+  matter:
+    github: Crystal-Matter/matter
+    branch: develop
+  qr-code:
+    github: spider-gazelle/qr-code
+
+development_dependencies:
+  ameba:
+    github: crystal-ameba/ameba
+    version: ~> 1.7.0
+  hot_topic:
+    github: jgaskins/hot_topic
+
+targets:
+  matter-manager:
+    main: src/app.cr

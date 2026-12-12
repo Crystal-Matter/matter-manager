@@ -1,0 +1,140 @@
+require "multi_auth"
+require "multi_auth/providers/generic_oauth2"
+require "random/secure"
+
+# Signing in with Google, GitHub or Microsoft. The first person to sign in becomes
+# the admin, everyone after them can view until an admin changes their role.
+@[AC::MCP(hide: true)]
+class App::Auth < App::Base
+  base "/auth"
+
+  record Provider, id : String, name : String do
+    include JSON::Serializable
+  end
+
+  PROVIDER_NAMES = {"google" => "Google", "github" => "GitHub", "microsoft" => "Microsoft"}
+
+  class_getter providers : Array(Provider) { configure_providers }
+
+  # Registers the providers whose client ID and secret are set in the environment
+  def self.configure_providers : Array(Provider)
+    configured = [] of Provider
+    {"google", "github"}.each do |id|
+      key = ENV["#{id.upcase}_CLIENT_ID"]?.presence
+      secret = ENV["#{id.upcase}_CLIENT_SECRET"]?.presence
+      next unless key && secret
+      MultiAuth.config(id, key, secret)
+      configured << Provider.new(id, PROVIDER_NAMES[id])
+    end
+
+    key = ENV["MICROSOFT_CLIENT_ID"]?.presence
+    secret = ENV["MICROSOFT_CLIENT_SECRET"]?.presence
+    if key && secret
+      tenant = ENV["MICROSOFT_TENANT"]?.presence || "common"
+      MultiAuth.config("microsoft") do |redirect_uri, _id|
+        MultiAuth::Provider::GenericOAuth2.new(
+          provider_name: "microsoft",
+          redirect_uri: redirect_uri,
+          key: key,
+          secret: secret,
+          site: "https://login.microsoftonline.com",
+          authorize_url: "/#{tenant}/oauth2/v2.0/authorize",
+          token_url: "/#{tenant}/oauth2/v2.0/token",
+          authentication_scheme: "request_body",
+          user_profile_url: "https://graph.microsoft.com/oidc/userinfo",
+          scopes: "openid profile email",
+          info_mappings: {"uid" => "sub", "name" => "name", "email" => "email"},
+        ).as(MultiAuth::Provider)
+      end
+      configured << Provider.new("microsoft", PROVIDER_NAMES["microsoft"])
+    end
+    configured
+  end
+
+  SCOPES = {
+    "google" => "openid email profile",
+    "github" => "read:user user:email",
+  }
+
+  struct SignInOptions
+    include JSON::Serializable
+
+    getter providers : Array(App::Auth::Provider)
+    getter? developer : Bool
+    # true until the first person signs in, they become the admin
+    getter? first_user : Bool
+
+    def initialize(@providers, @developer, @first_user)
+    end
+  end
+
+  # the ways to sign in
+  @[AC::Route::GET("/providers")]
+  def sign_in_options : SignInOptions
+    SignInOptions.new(Auth.providers, DEVELOPER_SIGN_IN, User.count.zero?)
+  end
+
+  # starts signing in with a provider
+  @[AC::Route::GET("/:provider")]
+  def sign_in(provider : String) : Nil
+    raise BridgeManager::NotFound.new("#{provider} sign in isn't configured") unless Auth.providers.any?(&.id.==(provider))
+    state = Random::Secure.urlsafe_base64(24)
+    session["oauth_state"] = state
+    session["oauth_provider"] = provider
+    redirect_to MultiAuth.make(provider, callback_url(provider)).authorize_uri(scope: SCOPES[provider]?, state: state)
+  end
+
+  # where providers send people back to
+  @[AC::Route::GET("/:provider/callback")]
+  def callback(provider : String, state : String? = nil, error : String? = nil) : Nil
+    expected = session["oauth_state"]?.as?(String)
+    expected_provider = session["oauth_provider"]?.as?(String)
+    session.delete("oauth_state")
+    session.delete("oauth_provider")
+
+    if error || state.nil? || expected.nil? || state != expected || provider != expected_provider
+      Log.warn { "sign in with #{provider} failed: #{error || "the state didn't match"}" }
+      redirect_to "/#/sign-in?error=#{URI.encode_www_form(error || "sign in failed, please try again")}"
+      return
+    end
+
+    params = request.query_params.to_h
+    oauth_user = MultiAuth.make(provider, callback_url(provider)).user(params)
+    name = oauth_user.name.presence || oauth_user.nickname.presence || oauth_user.email.presence || "#{PROVIDER_NAMES[provider]? || provider} user"
+    user = User.sign_in(provider, oauth_user.uid, name, oauth_user.email, oauth_user.image)
+    session["user_id"] = user.id
+    redirect_to "/"
+  end
+
+  struct DeveloperSignIn
+    include JSON::Serializable
+    getter name : String
+
+    def initialize(@name)
+    end
+  end
+
+  # signs in without a provider, only when DEVELOPER_SIGN_IN=true
+  @[AC::Route::POST("/developer", body: :details)]
+  def developer(details : DeveloperSignIn) : User
+    raise Forbidden.new("developer sign in is disabled") unless DEVELOPER_SIGN_IN
+    name = details.name.strip.presence || raise ArgumentError.new("a name is required")
+    user = User.sign_in("developer", name.downcase, name, nil, nil)
+    session["user_id"] = user.id
+    user
+  end
+
+  # signs out
+  @[AC::Route::POST("/sign_out", status_code: HTTP::Status::NO_CONTENT)]
+  def sign_out : Nil
+    session.delete("user_id")
+  end
+
+  private def callback_url(provider : String) : String
+    base = PUBLIC_URL || begin
+      scheme = request.headers["X-Forwarded-Proto"]? || "http"
+      "#{scheme}://#{request.headers["Host"]? || "localhost:#{DEFAULT_PORT}"}"
+    end
+    "#{base}/auth/#{provider}/callback"
+  end
+end

@@ -1,0 +1,3 @@
+# Dispatch over Matter clusters and JSON Schema keywords reads best as one method
+Metrics/CyclomaticComplexity:
+  MaxComplexity: 20

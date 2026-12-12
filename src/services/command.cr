@@ -1,0 +1,44 @@
+module App
+  # Runs the docker compose and git command line tools
+  module Command
+    Log = App::Log.for("command")
+
+    record Result, command : String, success : Bool, output : String do
+      def check! : Result
+        raise Failed.new(self) unless success
+        self
+      end
+    end
+
+    class Failed < Exception
+      getter result : Result
+
+      def initialize(@result : Result)
+        last = @result.output.lines.reject(&.blank?).last(6).join('\n')
+        super("#{@result.command} failed#{last.empty? ? "" : ":\n#{last}"}")
+      end
+    end
+
+    def self.run(program : String, args : Array(String), chdir : String? = nil, env : Hash(String, String)? = nil) : Result
+      command = ([program] + args).join(' ')
+      Log.debug { "running #{command}#{chdir ? " in #{chdir}" : ""}" }
+      output = IO::Memory.new
+      begin
+        status = Process.run(program, args, chdir: chdir, env: env, output: output, error: output, input: Process::Redirect::Close)
+        Result.new(command, status.success?, output.to_s)
+      rescue error : File::NotFoundError | IO::Error
+        Result.new(command, false, error.message || "couldn't run #{program}")
+      end
+    end
+
+    # git, never prompting for credentials
+    def self.git(args : Array(String), chdir : String? = nil) : Result
+      run(GIT_BIN, args, chdir, {"GIT_TERMINAL_PROMPT" => "0", "GIT_ASKPASS" => "true"})
+    end
+
+    # docker compose for a bridge checkout, using its `.env`
+    def self.compose(directory : String, compose_file : String, args : Array(String)) : Result
+      run(DOCKER_BIN, ["compose", "--project-directory", directory, "-f", File.join(directory, compose_file)] + args, directory)
+    end
+  end
+end

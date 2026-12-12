@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bridge status</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: var(--color-background-primary, #ffffff);
+      --raised: var(--color-background-secondary, #f4f4f5);
+      --fg: var(--color-text-primary, #171717);
+      --fg-2: var(--color-text-secondary, #525252);
+      --muted: var(--color-text-tertiary, #6e6e73);
+      --line: var(--color-border-primary, rgb(23 23 23 / 10%));
+      --accent: #e3a33b;
+      --positive: #16a34a;
+      --negative: #dc2626;
+      font-family: var(--font-sans, "IBM Plex Sans", system-ui, sans-serif);
+      font-size: 14px;
+      line-height: 20px;
+    }
+    [data-theme="dark"] {
+      --bg: var(--color-background-primary, #141415);
+      --raised: var(--color-background-secondary, #19191b);
+      --fg: var(--color-text-primary, #ededed);
+      --fg-2: var(--color-text-secondary, #a1a1a6);
+      --muted: var(--color-text-tertiary, #85858b);
+      --line: var(--color-border-primary, rgb(237 237 237 / 10%));
+      --positive: #4cc38a;
+      --negative: #e5484d;
+    }
+    body { margin: 0; padding: 12px; background: var(--bg); color: var(--fg); }
+    .mono { font-family: var(--font-mono, "IBM Plex Mono", ui-monospace, monospace); font-variant-numeric: tabular-nums; }
+    .list { display: grid; gap: 8px; }
+    .bridge { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); }
+    .title { display: flex; align-items: center; gap: 10px; }
+    .title h2 { margin: 0; font-size: 15px; font-weight: 500; flex: 1; }
+    .meta { font-size: 12px; line-height: 16px; color: var(--muted); }
+    .lamp { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--line); box-shadow: inset 0 2px 2px rgb(255 255 255 / 30%), inset 0 0 0 1px rgb(0 0 0 / 20%); }
+    .lamp.on { background: var(--positive); }
+    .lamp.warn, .lamp.pairing { background: var(--accent); }
+    .lamp.fault { background: var(--negative); }
+    dl { display: grid; grid-template-columns: 112px 1fr; gap: 6px 12px; margin: 0; }
+    dt { color: var(--muted); }
+    dd { margin: 0; }
+    .meter { display: inline-block; width: 80px; height: 4px; border-radius: 2px; background: var(--line); vertical-align: middle; margin-left: 8px; overflow: hidden; }
+    .meter span { display: block; height: 100%; background: var(--positive); }
+    .meter span.short { background: var(--accent); }
+    .problem { color: var(--negative); font-size: 13px; margin: 0; }
+    .empty { color: var(--fg-2); }
+  </style>
+</head>
+<body>
+  <div class="list" id="list"><p class="empty">Waiting for the bridge status</p></div>
+
+  <script>
+    // An MCP Apps card for the bridges_index and bridges_show tools, it renders the
+    // tool's result: one bridge status or a list of them
+    let nextId = 1;
+    const pending = {};
+    const send = (message) => window.parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
+    const request = (method, params) => new Promise((resolve) => {
+      const id = nextId++;
+      pending[id] = resolve;
+      send({ id, method, params });
+    });
+
+    const applyTheme = (context) => {
+      if (context?.theme) document.documentElement.dataset.theme = context.theme;
+      for (const [name, value] of Object.entries(context?.styles?.variables || {})) {
+        if (value) document.documentElement.style.setProperty(name, value);
+      }
+    };
+
+    const text = (value) => String(value ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+    const lamp = (bridge) => {
+      if (bridge.operation) return "warn";
+      if (!bridge.container?.running) return bridge.container?.state === "restarting" ? "fault" : "off";
+      if (bridge.matter.pairing_window_open || bridge.pairing) return "pairing";
+      if (bridge.matter.error) return "fault";
+      if (bridge.devices.total && bridge.devices.responding < bridge.devices.total) return "warn";
+      return "on";
+    };
+
+    const state = (bridge) => {
+      if (bridge.operation) return bridge.operation[0].toUpperCase() + bridge.operation.slice(1);
+      if (bridge.manifest_error) return "Manifest problem";
+      if (!bridge.container) return bridge.configured ? "Not started" : "Needs configuring";
+      if (!bridge.container.running) return bridge.container.state;
+      if (bridge.matter.pairing_window_open) return "Pairing window open";
+      if (bridge.matter.error) return bridge.matter.commissioned ? "Not answering over Matter" : "Waiting to pair";
+      return "Running";
+    };
+
+    const uptime = (stamp) => {
+      const started = Date.parse(stamp || "");
+      if (!started || started < 0) return "";
+      const minutes = Math.floor((Date.now() - started) / 60000);
+      if (minutes < 60) return `${minutes} min`;
+      const hours = Math.floor(minutes / 60);
+      return hours < 48 ? `${hours} h` : `${Math.floor(hours / 24)} days`;
+    };
+
+    const render = (bridge) => {
+      const admins = bridge.matter.admins.filter((admin) => !admin.manager)
+        .map((admin) => admin.controller || admin.label || `Fabric ${admin.fabric_index}`);
+      const share = bridge.devices.total ? (bridge.devices.responding / bridge.devices.total) * 100 : 0;
+      const running = bridge.container?.running ? uptime(bridge.container.started_at) : "";
+      const problem = bridge.operation_error || bridge.manifest_error || bridge.matter.error || (bridge.configured ? "" : bridge.config_errors.join("; "));
+      return `
+        <article class="bridge">
+          <div>
+            <div class="title"><span class="lamp ${lamp(bridge)}"></span><h2>${text(bridge.title)}</h2></div>
+            <p class="meta mono" style="margin: 4px 0 0 20px">${text(bridge.id)} · udp ${bridge.port} · node ${text(bridge.matter.node_id)}</p>
+          </div>
+          <dl>
+            <dt>State</dt><dd>${text(state(bridge))}${running ? ` <span class="meta">· up ${running}</span>` : ""}</dd>
+            <dt>Devices</dt><dd><span class="mono">${bridge.devices.responding} of ${bridge.devices.total}</span> responding${bridge.devices.total ? `<span class="meter"><span class="${share < 100 ? "short" : ""}" style="width: ${share}%"></span></span>` : ""}</dd>
+            <dt>Paired with</dt><dd>${admins.length ? text(admins.join(", ")) : bridge.matter.commissioned ? "Only the manager" : "Nothing yet"}</dd>
+            <dt>Restarts</dt><dd class="mono">${bridge.container?.restart_count ?? 0}</dd>
+            ${bridge.matter.software_version ? `<dt>Version</dt><dd class="mono">${text(bridge.matter.software_version)}</dd>` : ""}
+          </dl>
+          ${problem ? `<p class="problem">${text(problem)}</p>` : ""}
+        </article>`;
+    };
+
+    const show = (result) => {
+      const body = result.structuredContent?.body;
+      const list = document.getElementById("list");
+      if (result.isError || !body || body.error) {
+        list.innerHTML = `<p class="problem">${text(body?.error || "The request failed")}</p>`;
+        return;
+      }
+      const bridges = Array.isArray(body) ? body : [body];
+      list.innerHTML = bridges.length ? bridges.map(render).join("") : `<p class="empty">No bridges are installed</p>`;
+    };
+
+    window.addEventListener("message", (event) => {
+      if (event.source !== window.parent) return;
+      const message = event.data;
+      if (message?.jsonrpc !== "2.0") return;
+      if (message.id !== undefined && pending[message.id]) {
+        pending[message.id](message.result);
+        delete pending[message.id];
+      } else if (message.method === "ui/notifications/tool-result") {
+        show(message.params);
+      } else if (message.method === "ui/notifications/host-context-changed") {
+        applyTheme(message.params);
+      }
+    });
+
+    new ResizeObserver(() => {
+      send({ method: "ui/notifications/size-changed", params: { height: Math.ceil(document.body.getBoundingClientRect().height) } });
+    }).observe(document.body);
+
+    request("ui/initialize", {
+      protocolVersion: "2026-01-26",
+      appInfo: { name: "matter-manager-bridge-status", version: "1.0.0" },
+      appCapabilities: {},
+    }).then((result) => {
+      applyTheme(result?.hostContext);
+      send({ method: "ui/notifications/initialized" });
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,83 @@
+# matter-manager
+
+Runs [Crystal-Matter](https://github.com/Crystal-Matter) bridges on a home server. It pairs them with home controllers and shows whether every device answers.
+
+- **Install bridges** from git repositories that have a [`matter-bridge.yml`](docs/manifest.md) manifest. The manager clones each one, gives it its own Matter port and runs it with `docker compose`. It only pulls pre-built images, so nothing is compiled on the server.
+- **Configure bridges** with a form generated from each bridge's JSON Schema, or as YAML. Secrets are hidden from people who can only view.
+- **See status and logs.** For each bridge you get its container state, which controllers it's paired with, and how many of its devices respond. Logs stream live from Docker.
+- **Pair with home controllers.**
+  - The manager pairs with each new bridge by itself, using the code the bridge prints.
+  - It then opens a pairing window with a QR code for Apple Home, Google Home or Alexa.
+  - It uses Matter's multi-admin feature, so the manager and your home app each control the bridge as separate admins.
+- **Control devices** through standard Matter clusters: on/off, level, thermostat and fan.
+- **MCP.** An AI agent can build, install and test new bridges through the manager's MCP server at `/mcp`. The server's instructions and the [bridge development guide](docs/bridge-development.md) explain how a bridge is structured.
+
+## Running it
+
+On the server, in an empty directory:
+
+```sh
+curl -O https://raw.githubusercontent.com/Crystal-Matter/matter-manager/main/docker-compose.yml
+sudo mkdir -p /opt/matter-manager && sudo chown 1000:1000 /opt/matter-manager
+cat > .env <<ENV
+MANAGER_HOME=/opt/matter-manager
+DOCKER_GID=$(getent group docker | cut -d: -f3)
+GITHUB_CLIENT_ID=...
+GITHUB_CLIENT_SECRET=...
+ENV
+docker compose up -d
+```
+
+Open `http://<server>:8540`. The first person to sign in becomes the admin. Everyone after that can only view until an admin changes their role under People.
+
+| Variable | Purpose | Default |
+| --- | --- | --- |
+| `MANAGER_HOME` | Bridges, their configuration and the manager's state. Mounted at the same path inside the container, because bridge compose files bind mount from it | `/opt/matter-manager` |
+| `DOCKER_GID` | The group that owns `/var/run/docker.sock` | `999` |
+| `MATTER_UID`, `MATTER_GID` | The user the manager and its bridges run as | `1000` |
+| `MANAGER_PORT` | The web UI and API port | `8540` |
+| `PUBLIC_URL` | The address people open, like `https://matter.home.example`, used in sign in redirects | the request's host |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign in | |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | GitHub sign in | |
+| `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, `MICROSOFT_TENANT` | Microsoft sign in, `common` allows any account | |
+| `DEVELOPER_SIGN_IN` | `true` lets anyone sign in with just a name. Only for trying it out | `false` |
+
+### Sign in providers
+
+Each provider redirects back to `<PUBLIC_URL>/auth/<provider>/callback`. GitHub accepts a plain `http://192.168.x.x:8540` address. Google and Microsoft only accept `localhost` or an `https` address, so for them put the manager behind a reverse proxy with a hostname, or sign in with GitHub.
+
+The manager is meant for a home network. Anyone who can reach it and sign in can see your bridges' status, and admins control Docker on the server.
+
+### The Docker socket
+
+The manager controls Docker to run bridges, the way Watchtower does. Mounting the socket read only stops the file from being replaced, but it doesn't limit the Docker API. Anyone who is an admin in the manager can run containers on the server.
+
+## Pairing
+
+1. Add a bridge, configure it and start it. Within about 15 seconds the manager reads the pairing code from the bridge's output and pairs with it.
+2. The manager then opens a 15 minute pairing window. Open the bridge's Pairing tab and scan the QR code in your home app.
+3. Open another window whenever you want to add another controller.
+
+If a bridge was paired with a home app before the manager could pair with it, open a pairing window for it in that app, then enter the code on the bridge's Pairing tab.
+
+## Development
+
+```sh
+shards install
+crystal spec
+DEVELOPER_SIGN_IN=true MANAGER_HOME=$PWD/data crystal run src/app.cr
+
+cd frontend
+npm install
+npm run dev     # proxies the API to localhost:8540
+```
+
+Publish both architectures with `scripts/publish-image.sh`.
+
+## Building bridges
+
+See [docs/bridge-development.md](docs/bridge-development.md) and [docs/manifest.md](docs/manifest.md). To let Claude Code build and install one, create a token under Tokens and MCP, then run:
+
+```sh
+claude mcp add --transport http matter-manager http://<server>:8540/mcp --header "Authorization: Bearer <token>"
+```

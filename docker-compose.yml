@@ -1,0 +1,43 @@
+# matter-manager: runs Matter bridges on this server, see README.md
+#
+# Create .env next to this file with at least
+#   MANAGER_HOME=/opt/matter-manager   # where bridges and the manager's state live
+#   DOCKER_GID=999                     # getent group docker | cut -d: -f3
+# then `docker compose up -d` and open http://<server>:8540
+services:
+  matter-manager:
+    container_name: matter-manager
+    image: stakach/matter-manager:latest
+    # mDNS and Matter need the host network, the manager reaches each bridge on 127.0.0.1
+    network_mode: host
+    restart: unless-stopped
+    user: "${MATTER_UID:-1000}:${MATTER_GID:-1000}"
+    group_add:
+      - "${DOCKER_GID:-999}"
+    environment:
+      MANAGER_HOME: "${MANAGER_HOME:-/opt/matter-manager}"
+      MATTER_UID: "${MATTER_UID:-1000}"
+      MATTER_GID: "${MATTER_GID:-1000}"
+      SG_SERVER_PORT: "${MANAGER_PORT:-8540}"
+      LOG_LEVEL: "${LOG_LEVEL:-info}"
+      # the address people open, used for sign in redirects
+      PUBLIC_URL: "${PUBLIC_URL:-}"
+      GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:-}"
+      GOOGLE_CLIENT_SECRET: "${GOOGLE_CLIENT_SECRET:-}"
+      GITHUB_CLIENT_ID: "${GITHUB_CLIENT_ID:-}"
+      GITHUB_CLIENT_SECRET: "${GITHUB_CLIENT_SECRET:-}"
+      MICROSOFT_CLIENT_ID: "${MICROSOFT_CLIENT_ID:-}"
+      MICROSOFT_CLIENT_SECRET: "${MICROSOFT_CLIENT_SECRET:-}"
+      MICROSOFT_TENANT: "${MICROSOFT_TENANT:-common}"
+      # sign in with just a name, for a first run before a provider is set up
+      DEVELOPER_SIGN_IN: "${DEVELOPER_SIGN_IN:-false}"
+    volumes:
+      # :ro stops the socket file being replaced, it doesn't limit the Docker API
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      # the same path inside and out: bridge compose files bind mount from it, and
+      # Docker resolves those paths on the host
+      - type: bind
+        source: "${MANAGER_HOME:-/opt/matter-manager}"
+        target: "${MANAGER_HOME:-/opt/matter-manager}"
+        bind:
+          create_host_path: false

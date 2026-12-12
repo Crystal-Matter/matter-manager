@@ -1,0 +1,205 @@
+# Building a Matter bridge for matter-manager
+
+A bridge is a small service that exposes local devices, such as air conditioners, plugs or water heaters, to Matter home controllers. It runs as one container on the home server. The manager installs it from its git repository, configures it, starts it and pairs it with home controllers.
+
+The reference bridges are [Crystal-Matter/daikin_ac-matter](https://github.com/Crystal-Matter/daikin_ac-matter) and [Crystal-Matter/tuya-matter](https://github.com/Crystal-Matter/tuya-matter). Copy their structure, and read their source when this guide leaves a detail open. Bridges are written in [Crystal](https://crystal-lang.org) with the [Crystal-Matter/matter](https://github.com/Crystal-Matter/matter) library.
+
+## Ground rules
+
+1. **Nothing is built on the server.** It is low powered, so the manager only pulls images. Build and test on your own machine, then publish a multi-architecture image (linux/amd64 and linux/arm64).
+2. **Talk to devices locally.** Use the device's own LAN protocol, not a cloud API, wherever one exists. Put the protocol in its own library shard, with its own specs, like [stakach/daikin_ac](https://github.com/stakach/daikin_ac). The bridge depends on it.
+3. **Never commit secrets.** Device keys and passwords are set through the manager's settings, and the schema marks them `x-secret`.
+4. **One bridge, many devices.** The configuration lists every device. Each device becomes a bridged endpoint under one aggregator.
+
+## Repository layout
+
+```
+<name>-matter/
+├── matter-bridge.yml          # the manifest, see guide://manifest
+├── config.example.yaml        # a working example configuration with documentation IP addresses (192.0.2.x)
+├── config.schema.json         # JSON Schema for config.yaml, secrets marked "x-secret": true
+├── docker-compose.yml         # image:, host network, bind mounts, MATTER_PORT from .env
+├── Dockerfile                 # static, multi-architecture, FROM scratch
+├── .dockerignore              # only Dockerfile, shard.yml, shard.lock and src/
+├── .gitignore                 # /bin/ /lib/ /config.yaml /.env /matter-data/* !/matter-data/.keep
+├── matter-data/.keep          # the bind mounted Matter state directory
+├── scripts/publish-image.sh   # docker buildx build --platform linux/amd64,linux/arm64 --push
+├── shard.yml                  # matter (Crystal-Matter/matter, branch develop), the device library, ameba ~> 1.7
+├── src/<name>-matter.cr       # require "./<module>"; require "./<module>/cli"; exit Module::CLI.run
+├── src/<module>.cr            # requires the library and the bridge's files
+├── src/<module>/cli.cr        # environment variables, storage, start and shutdown
+├── src/<module>/config.cr     # YAML::Serializable::Strict configuration with validation
+├── src/<module>/bridge.cr     # the Matter::Device subclass
+├── src/<module>/<device>.cr   # one file per device kind: its clusters and how they map to the device
+├── spec/                      # specs against a fake device, see Testing
+└── .github/workflows/ci.yml   # format, ameba, spec, build, docker compose config, a docker build job
+```
+
+## The CLI contract
+
+Every bridge reads the same environment variables. Defaults are for running from the checkout during development.
+
+| Variable | Purpose | Default |
+| --- | --- | --- |
+| `<PREFIX>_CONFIG_FILE` | The configuration file | `config.yaml` |
+| `MATTER_STORAGE_FILE` | The Matter state (fabrics, endpoints, identity) | `data/<name>.yml`, and `/data/<name>.yml` in the image |
+| `MATTER_PORT` | The Matter UDP port. Every bridge on the host needs its own | `5540` |
+| `LOG_LEVEL` | `trace`, `debug`, `info`, `warn` or `error` | `info` |
+
+`--help` prints these and exits 0. CI and the image build both run it. Copy `cli.cr` from daikin_ac-matter, which does the following:
+- It waits for a usable LAN address (`Matter::Network.local_ip_addresses_by_interface`).
+- It opens `Matter::Storage::YamlFile` and starts the bridge.
+- It shuts down cleanly on SIGTERM (`Process.on_terminate`).
+- It reports configuration errors as one line on stderr, with exit code 1.
+
+**The pairing code line is required.** While the bridge isn't commissioned, it must print this line to stdout and flush:
+
+```
+Matter manual pairing code: 3497-011-2332
+```
+
+The manager reads this line from the container's output to pair with a new bridge. Print it from `started_commissioning_mode`:
+
+```crystal
+protected def started_commissioning_mode : Nil
+  payload = Matter::SetupPayload::QRCode.generate_qr_code(discriminator, setup_pin, vendor_id, product_id,
+    capabilities: Matter::SetupPayload::QRCode::DiscoveryCapability::OnNetwork)
+  puts "Matter QR payload: #{payload}"
+  puts "Matter manual pairing code: #{Matter::SetupPayload.generate_manual_code(discriminator, setup_pin)}"
+  STDOUT.flush
+end
+```
+
+## The bridge device
+
+The bridge is one `Matter::Device` subclass with an aggregator on endpoint 1. Each configured device is an endpoint built from an `endpoint_template`, with `BRIDGED_NODE` among its device types and a `BridgedDeviceBasicInformation` cluster:
+
+```crystal
+class Bridge < Matter::Device
+  AGGREGATOR_ENDPOINT = 1_u16
+  private alias Info = Matter::Cluster::BridgedDeviceBasicInformation
+
+  endpoint AGGREGATOR_ENDPOINT, device_type: Matter::DeviceType::AGGREGATOR
+
+  endpoint_template :air_conditioner,
+    device_type: [Matter::DeviceType::THERMOSTAT, Matter::DeviceType::BRIDGED_NODE],
+    parameters: {name: String, unique_id: String, swing: String} do
+    cluster AirConditioner                       # a Matter::Cluster::Thermostat subclass
+    cluster Fan, swing: Swing.parse(swing)       # a Matter::Cluster::FanControl subclass
+    cluster Matter::Cluster::Identify
+    cluster Matter::Cluster::Groups
+    cluster Info, vendor_name: "Daikin", product_name: "Daikin Air Conditioner",
+      node_label: name, unique_id: unique_id, reachable: false
+  end
+end
+```
+
+The subclass implements:
+- `device_name`
+- `primary_device_type_id` (`Matter::DeviceType::ROOT_NODE`)
+- `vendor_id` (`Matter::SetupPayload::TEST_VENDOR_ID_MINIMUM`)
+- `product_id`, a distinct `0xE0xx` value per bridge: EcoNet is `0xE001`, Tuya `0xE002`, Daikin `0xE003`, so take the next free one
+- `discriminator`, `setup_pin` and `unique_id`
+
+Generate the identity once with `generate_random_discriminator`, `generate_random_pin` and `generate_unique_id`, and keep it in its own storage collection. A restart must keep the same pairing code.
+
+**Endpoints persist.** The library restores endpoints from storage when the bridge starts. Rebind them by a stable unique ID derived from the device's address or ID, never by position in the configuration, so reordering the configuration keeps every device's endpoint and home controllers keep their rooms and automations:
+- Remove endpoints whose device left the configuration with `remove_endpoint(id, notify_subscribers: false)`.
+- Add new devices with `add_endpoint(:template, parent_endpoint: AGGREGATOR_ENDPOINT, ...)`.
+- If a fixed attribute such as a fan's rock support changes, replace the endpoint, because controllers cache fixed attributes.
+
+See `configure_units` in daikin_ac-matter's `bridge.cr`.
+
+**Reachability.** Set `reachable: false` when an endpoint is created. Set it to true after the first successful poll, and back to false after several failed polls in a row (Daikin uses 3). The manager counts devices as responding from this attribute.
+
+**Names.** Set `node_label` from the configured name, falling back to a name built from the address, at most 32 bytes.
+
+## Matter clusters and the protocol lock
+
+Use the standard clusters for the device kind, so every controller and the manager understand them:
+
+| Device | Device types | Clusters |
+| --- | --- | --- |
+| Plug, switch, relay | ON_OFF_PLUG_IN_UNIT | OnOff |
+| Dimmer, light | DIMMABLE_LIGHT | OnOff, LevelControl |
+| Air conditioner, heat pump | THERMOSTAT | Thermostat (Heating, Cooling, Automode), FanControl (MultiSpeed, Auto, Rocking) |
+| Heater, water heater | THERMOSTAT or WATER_HEATER | Thermostat (Heating) |
+| Sensor | TEMPERATURE_SENSOR, HUMIDITY_SENSOR | TemperatureMeasurement, RelativeHumidityMeasurement |
+
+Subclass the cluster to connect it to the device, overriding `handle_write_attribute` and the command handlers.
+
+**Every Matter request is handled while holding the node's protocol lock.** A handler that waits on the network, or on a mutex another fiber holds while it updates attributes, stalls every controller or deadlocks the bridge. Two rules prevent this:
+
+1. **No device I/O in handlers.** A write or command records the new value, queues a change and returns success straight away. One worker fiber per device applies queued changes and polls the device. If the device rejects a change, the worker rolls the attribute back and logs a warning. Use a small bounded queue (`Channel(Change).new(16)`). If it's full, restore the old value and return a failure status.
+2. **Publish state under the lock, never while holding your own lock.** The worker reads the device without holding the protocol lock. It then updates attributes inside `device.with_protocol_lock { ... }`, after releasing any per-device mutex. Taking the two locks in the opposite order deadlocks: a controller holds the protocol lock and waits for your mutex, while your poll holds your mutex and waits for the protocol lock.
+
+While a queued change is pending, a poll must not overwrite the attribute with the device's old state. Skip reporting until the change is applied, as `Unit#refresh` does in daikin_ac-matter. daikin_ac-matter's `unit.cr` is the reference implementation.
+
+## Configuration
+
+`config.yaml` maps to classes that include `YAML::Serializable::Strict`, so unknown keys are errors. Validate every field, with messages that name the entry, like `air_conditioner[1].key must be the 13 digit key printed on the adapter`. Reject duplicate devices. `config.schema.json` must describe the same rules so the manager catches mistakes before the bridge starts. Keep `config.example.yaml` working: the manager copies it when it installs the bridge, and CI should parse it.
+
+## Docker
+
+The Dockerfile has three stages, copied from tuya-matter:
+1. Compile on `$BUILDPLATFORM` with `--cross-compile --target <arch>-alpine-linux-musl --release --static`.
+2. Link on the target platform against alpine's `*-static` packages, and run `--help` as a smoke test.
+3. `FROM scratch` with CA certificates, zoneinfo, a `/data` directory owned by 10001, `USER 10001:10001`, and `MATTER_STORAGE_FILE=/data/<name>.yml`.
+
+`docker-compose.yml`:
+
+```yaml
+services:
+  <name>:
+    container_name: <short-name>
+    image: <docker-hub-user>/<name>:latest
+    # build: .
+    network_mode: host                  # mDNS and Matter need the host network
+    restart: unless-stopped
+    user: "${MATTER_UID:-1000}:${MATTER_GID:-1000}"
+    environment:
+      MATTER_PORT: "${MATTER_PORT:-5540}"
+      LOG_LEVEL: "${LOG_LEVEL:-info}"
+    volumes:
+      - type: bind
+        source: ./config.yaml
+        target: /app/config.yaml
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./matter-data
+        target: /data
+        bind:
+          create_host_path: false
+```
+
+Use bind mounts, never named volumes. The manager keeps each bridge's files in its checkout, so they're backed up and removed together.
+
+Publish with `scripts/publish-image.sh`, which runs `docker buildx build --pull --platform linux/amd64,linux/arm64 --tag <image>:latest --push .`
+
+## Testing
+
+- **Library specs.** Run them against a fake device server built on `HTTP::Server`, or a fake TCP server, that keeps state and can be told to fail. Add live specs gated by environment variables, such as `DAIKIN_HOST`, for checks against a real device.
+- **Bridge specs.** Start the bridge against the fake device with `Matter::Storage::Memory`. Invoke cluster writes and commands directly inside `bridge.with_protocol_lock { ... }`, the way a controller would. Check that:
+  - the fake device receives the change and the attribute keeps the new value
+  - a rejected change rolls back
+  - a poll doesn't overwrite a queued change
+  - reachability follows failures
+  - endpoints keep their numbers when the configuration is reordered
+  - a command that arrives during a slow poll completes. This is the deadlock regression test: make the fake device answer slowly.
+- **CI** runs `crystal tool format --check`, `bin/ameba`, `crystal spec`, `shards build`, `docker compose config --quiet`, and a docker job that builds the image and runs `--help`.
+
+## Installing and testing with the manager
+
+When the image is published and the repository is pushed:
+
+1. `bridges_create` with `owner/repo`. The manager validates the manifest, clones the repository and assigns a port.
+2. `bridges_config`, then `bridges_update_config` with real device addresses and keys. Fix any problems it returns.
+3. `bridges_start` with `wait: true`, then `bridges_logs` to check it started. The manager pairs with the bridge by itself within one poll, about 15 seconds.
+4. `bridges_show`:
+   - `matter.commissioned` should be true and `matter.error` null.
+   - `devices.responding` should equal `devices.total`.
+5. `devices_index`, then `devices_command` for each control. Confirm the returned state changed, then check the physical device or its own app.
+6. Push fixes as new commits and images, then run `bridges_update` with `wait: true`.
+7. `bridges_open_pairing_window`, and give the person the code to add the bridge in their home app.

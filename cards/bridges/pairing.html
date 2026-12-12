@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pairing window</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: var(--color-background-primary, #ffffff);
+      --fg: var(--color-text-primary, #171717);
+      --fg-2: var(--color-text-secondary, #525252);
+      --muted: var(--color-text-tertiary, #6e6e73);
+      --accent-ink: #9a6410;
+      --negative: #dc2626;
+      font-family: var(--font-sans, "IBM Plex Sans", system-ui, sans-serif);
+      font-size: 14px;
+      line-height: 20px;
+    }
+    [data-theme="dark"] {
+      --bg: var(--color-background-primary, #141415);
+      --fg: var(--color-text-primary, #ededed);
+      --fg-2: var(--color-text-secondary, #a1a1a6);
+      --muted: var(--color-text-tertiary, #85858b);
+      --accent-ink: #e3a33b;
+      --negative: #e5484d;
+    }
+    body { margin: 0; padding: 16px; background: var(--bg); color: var(--fg); }
+    .window { display: grid; grid-template-columns: 176px 1fr; gap: 24px; align-items: center; }
+    .qr { padding: 12px; border-radius: 10px; background: #fbfaf7; line-height: 0; box-shadow: 0 8px 20px rgb(0 0 0 / 18%); }
+    .qr svg { width: 100%; height: auto; }
+    .label { margin: 0; font-size: 12px; line-height: 16px; color: var(--muted); }
+    .code { margin: 4px 0 12px; font: 500 30px/1.1 var(--font-mono, "IBM Plex Mono", ui-monospace, monospace); letter-spacing: 0.02em; color: var(--accent-ink); }
+    p { margin: 0; color: var(--fg-2); }
+    .mono { font-family: var(--font-mono, "IBM Plex Mono", ui-monospace, monospace); font-variant-numeric: tabular-nums; color: var(--fg); }
+    .problem { color: var(--negative); }
+    @media (max-width: 420px) { .window { grid-template-columns: 1fr; } .qr { max-width: 176px; } }
+  </style>
+</head>
+<body>
+  <div id="card"><p>Opening the pairing window</p></div>
+
+  <script>
+    // An MCP Apps card for bridges_open_pairing_window: the QR code and manual code
+    // a person enters in Apple Home, Google Home or Alexa to add the bridge
+    let nextId = 1;
+    const pending = {};
+    const send = (message) => window.parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
+    const request = (method, params) => new Promise((resolve) => {
+      const id = nextId++;
+      pending[id] = resolve;
+      send({ id, method, params });
+    });
+    const applyTheme = (context) => {
+      if (context?.theme) document.documentElement.dataset.theme = context.theme;
+      for (const [name, value] of Object.entries(context?.styles?.variables || {})) {
+        if (value) document.documentElement.style.setProperty(name, value);
+      }
+    };
+    const text = (value) => String(value ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+    const code = (digits) => digits.length === 11 ? `${digits.slice(0, 4)}-${digits.slice(4, 7)}-${digits.slice(7)}` : digits;
+
+    let expires = 0;
+    const tick = () => {
+      const clock = document.getElementById("clock");
+      if (!clock) return;
+      const left = Math.max(0, Math.round(expires - Date.now() / 1000));
+      clock.textContent = left ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}` : "closed";
+    };
+    setInterval(tick, 1000);
+
+    const show = (result) => {
+      const body = result.structuredContent?.body;
+      const card = document.getElementById("card");
+      if (result.isError || !body || body.error || !body.qr_svg) {
+        card.innerHTML = `<p class="problem">${text(body?.error || "The pairing window couldn't be opened")}</p>`;
+        return;
+      }
+      expires = body.expires_at;
+      // the SVG comes from the manager's QR code encoder, it holds only rects
+      const svg = body.qr_svg.startsWith("<svg") || body.qr_svg.startsWith("<?xml") ? body.qr_svg : "";
+      card.innerHTML = `
+        <div class="window">
+          <div class="qr">${svg}</div>
+          <div>
+            <p class="label">Manual pairing code</p>
+            <div class="code">${text(code(body.manual_code))}</div>
+            <p><span class="mono" id="clock"></span> left. In the home app, choose Add accessory and scan the code, or enter the digits</p>
+          </div>
+        </div>`;
+      tick();
+    };
+
+    window.addEventListener("message", (event) => {
+      if (event.source !== window.parent) return;
+      const message = event.data;
+      if (message?.jsonrpc !== "2.0") return;
+      if (message.id !== undefined && pending[message.id]) {
+        pending[message.id](message.result);
+        delete pending[message.id];
+      } else if (message.method === "ui/notifications/tool-result") {
+        show(message.params);
+      } else if (message.method === "ui/notifications/host-context-changed") {
+        applyTheme(message.params);
+      }
+    });
+
+    new ResizeObserver(() => {
+      send({ method: "ui/notifications/size-changed", params: { height: Math.ceil(document.body.getBoundingClientRect().height) } });
+    }).observe(document.body);
+
+    request("ui/initialize", {
+      protocolVersion: "2026-01-26",
+      appInfo: { name: "matter-manager-pairing", version: "1.0.0" },
+      appCapabilities: {},
+    }).then((result) => {
+      applyTheme(result?.hostContext);
+      send({ method: "ui/notifications/initialized" });
+    });
+  </script>
+</body>
+</html>

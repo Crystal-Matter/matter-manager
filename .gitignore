@@ -1,0 +1,11 @@
+/bin/
+/lib/
+/.shards/
+/.crystal/
+/data/
+/www/
+/openapi.yml
+/mcp.yml
+*.dwarf
+.env
+node_modules

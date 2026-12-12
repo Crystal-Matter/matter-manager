@@ -1,0 +1,158 @@
+// Shapes returned by the matter-manager API
+
+export type Role = "admin" | "viewer";
+
+export interface User {
+  id: number;
+  provider: string;
+  uid: string;
+  name: string;
+  email: string | null;
+  image: string | null;
+  role: Role;
+  created_at: number;
+  last_seen_at: number;
+}
+
+export interface ApiToken {
+  id: number;
+  user_id: number;
+  name: string;
+  created_at: number;
+  last_used_at: number | null;
+}
+
+export interface ContainerStatus {
+  id: string;
+  name: string;
+  image: string;
+  state: string;
+  running: boolean;
+  restart_count: number;
+  started_at: string | null;
+  health: string | null;
+  error: string | null;
+}
+
+export interface Admin {
+  fabric_index: number;
+  vendor_id: number;
+  label: string;
+  controller: string | null;
+  manager: boolean;
+}
+
+export interface Pairing {
+  manual_code: string;
+  qr_payload: string;
+  qr_svg: string;
+  expires_at: number;
+}
+
+export interface MatterStatus {
+  node_id: string;
+  commissioned: boolean;
+  connected: boolean;
+  error: string | null;
+  updated_at: number | null;
+  vendor_name: string | null;
+  product_name: string | null;
+  software_version: string | null;
+  admins: Admin[];
+  pairing_window_open: boolean;
+}
+
+export interface BridgeStatus {
+  id: string;
+  title: string;
+  description: string | null;
+  repository: string;
+  branch: string | null;
+  image: string | null;
+  port: number;
+  configured: boolean;
+  config_errors: string[];
+  manifest_error: string | null;
+  operation: string | null;
+  operation_error: string | null;
+  container: ContainerStatus | null;
+  matter: MatterStatus;
+  pairing: Pairing | null;
+  devices: { total: number; responding: number };
+}
+
+export interface Thermostat {
+  local_temperature: number | null;
+  outdoor_temperature: number | null;
+  system_mode: string | null;
+  modes: string[];
+  cooling_setpoint: number | null;
+  heating_setpoint: number | null;
+  min_setpoint: number | null;
+  max_setpoint: number | null;
+}
+
+export interface Fan {
+  mode: string | null;
+  modes: string[];
+  percent: number | null;
+  speed_max: number | null;
+  rock_support: number | null;
+  rock_setting: number | null;
+}
+
+export interface Device {
+  endpoint: number;
+  name: string;
+  unique_id: string | null;
+  types: string[];
+  type_ids: number[];
+  reachable: boolean | null;
+  on_off: boolean | null;
+  level: { current: number | null; min: number; max: number } | null;
+  thermostat: Thermostat | null;
+  fan: Fan | null;
+  temperature: number | null;
+  humidity: number | null;
+  parts: number[];
+}
+
+export interface EnvSetting {
+  name: string;
+  description: string | null;
+  secret: boolean;
+  required: boolean;
+  default: string | null;
+}
+
+export interface ConfigDocument {
+  file: string | null;
+  yaml: string | null;
+  values: unknown;
+  schema: JSONSchema | null;
+  env: Record<string, string>;
+  env_settings: EnvSetting[];
+  example: boolean;
+  problems: string[];
+}
+
+export interface JSONSchema {
+  type?: string | string[];
+  title?: string;
+  description?: string;
+  properties?: Record<string, JSONSchema>;
+  required?: string[];
+  items?: JSONSchema;
+  enum?: unknown[];
+  default?: unknown;
+  minimum?: number;
+  maximum?: number;
+  pattern?: string;
+  "x-secret"?: boolean;
+}
+
+export interface LogLine {
+  stream: string;
+  time: string | null;
+  text: string;
+}

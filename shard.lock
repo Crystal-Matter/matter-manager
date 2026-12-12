@@ -1,0 +1,94 @@
+version: 2.0
+shards:
+  action-controller:
+    git: https://github.com/spider-gazelle/action-controller.git
+    version: 9.6.1
+
+  ameba:
+    git: https://github.com/crystal-ameba/ameba.git
+    version: 1.7.0
+
+  backtracer:
+    git: https://github.com/sija/backtracer.cr.git
+    version: 1.2.4
+
+  bindata:
+    git: https://github.com/spider-gazelle/bindata.git
+    version: 3.2.1
+
+  cmac:
+    git: https://github.com/spider-gazelle/cmac.git
+    version: 1.0.2
+
+  crimage:
+    git: https://github.com/naqvis/crimage.git
+    version: 1.0.5+git.commit.7d3244a3850646e3d398cef071f7c3e3f52c7518
+
+  db:
+    git: https://github.com/crystal-lang/crystal-db.git
+    version: 0.15.0
+
+  dns:
+    git: https://github.com/spider-gazelle/dns.git
+    version: 1.7.0
+
+  ed25519:
+    git: https://github.com/spider-gazelle/ed25519.git
+    version: 1.1.0
+
+  exception_page:
+    git: https://github.com/crystal-loot/exception_page.git
+    version: 0.5.0
+
+  habitat:
+    git: https://github.com/luckyframework/habitat.git
+    version: 0.4.9
+
+  hkdf:
+    git: https://github.com/spider-gazelle/hkdf.git
+    version: 1.0.0
+
+  hot_topic:
+    git: https://github.com/jgaskins/hot_topic.git
+    version: 0.1.0+git.commit.4eafc046ed4d98bbab7a4534da57e163ea16b6c6
+
+  json-schema:
+    git: https://github.com/spider-gazelle/json-schema.git
+    version: 2.1.4
+
+  lucky_router:
+    git: https://github.com/luckyframework/lucky_router.git
+    version: 0.6.2+git.commit.0d3818b742226b8b0130e241db517abab798a9db
+
+  matter:
+    git: https://github.com/crystal-matter/matter.git
+    version: 0.2.0+git.commit.dc558cf49b8ba0d1d21a9f0689ba436cf1fb3a96
+
+  multi_auth:
+    git: https://github.com/msa7/multi_auth.git
+    version: 1.2.0+git.commit.f1f60bf090b84b5a8c083d9618b7024e2998c5da
+
+  openssl_ext:
+    git: https://github.com/spider-gazelle/openssl_ext.git
+    version: 2.11.0
+
+  qr-code:
+    git: https://github.com/spider-gazelle/qr-code.git
+    version: 1.0.3
+
+  spake2_plus:
+    git: https://github.com/crystal-matter/spake2_plus.git
+    version: 1.0.1
+
+  sqlite3:
+    git: https://github.com/crystal-lang/crystal-sqlite3.git
+    version: 0.24.0
+
+  tlv:
+    git: https://github.com/crystal-matter/tlv.git
+    version: 2.1.0
+
+  verhoeff:
+    git: https://github.com/crystal-matter/verhoeff.git
+    version: 1.0.1
+

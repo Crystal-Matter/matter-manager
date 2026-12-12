@@ -1,0 +1,13 @@
+**
+!Dockerfile
+!shard.yml
+!shard.lock
+!src/
+!src/**
+!frontend/
+!frontend/**
+frontend/node_modules
+!cards/
+!cards/**
+!docs/
+!docs/**
