@@ -20,6 +20,10 @@ services:
       MATTER_GID: "${MATTER_GID:-1000}"
       SG_SERVER_PORT: "${MANAGER_PORT:-8540}"
       LOG_LEVEL: "${LOG_LEVEL:-info}"
+      # the time zone auto-update schedules run in, like Australia/Sydney
+      TZ: "${TZ:-UTC}"
+      # minutes between checks for newer bridge images and commits
+      UPDATE_CHECK_INTERVAL: "${UPDATE_CHECK_INTERVAL:-360}"
       # journald keeps bridge logs in RAM on a host with volatile journal storage
       BRIDGE_LOG_DRIVER: "${BRIDGE_LOG_DRIVER:-}"
       BRIDGE_LOG_OPTIONS: "${BRIDGE_LOG_OPTIONS:-}"

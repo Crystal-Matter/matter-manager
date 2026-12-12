@@ -27,8 +27,11 @@ module App
       getter health : String?
       getter error : String?
       getter? tty : Bool
+      # the ID of the image the container was created from
+      getter image_id : String?
 
-      def initialize(@id, @name, @image, @state, @running, @restart_count, @started_at, @health, @error, @tty)
+      def initialize(@id, @name, @image, @state, @running, @restart_count, @started_at, @health, @error, @tty,
+                     @image_id = nil)
       end
 
       def started_time : Time?
@@ -103,9 +106,14 @@ module App
       getter matter : MatterStatus
       getter pairing : Pairing?
       getter devices : DeviceCounts
+      # the last update check, nil before the first
+      getter update : UpdateStatus?
+      # how far the running update has got
+      getter progress : UpdateProgress?
 
       def initialize(@id, @title, @description, @repository, @branch, @image, @port, @configured, @config_errors,
-                     @manifest_error, @operation, @operation_error, @container, @matter, @pairing, @devices)
+                     @manifest_error, @operation, @operation_error, @container, @matter, @pairing, @devices,
+                     @update = nil, @progress = nil)
       end
     end
 
@@ -120,6 +128,8 @@ module App
     getter matter_updated_at : Time? = nil
     getter pairing : Pairing? = nil
     getter link : MatterController::NodeLink
+    getter update_status : UpdateStatus? = nil
+    getter progress : UpdateProgress? = nil
 
     @operations = Mutex.new
     @wake = Channel(Nil).new(1)
@@ -135,6 +145,20 @@ module App
     def initialize(@record : BridgeRecord, @manager : BridgeManager)
       @link = @manager.matter.link(@record.node_id.to_u64, peer)
       reload_manifest
+    end
+
+    # Images an update replaced, removed once no container uses them. Saved, so
+    # a stopped bridge's old image is still removed after a manager restart.
+    def stale_images : Set(String)
+      Setting[stale_key]?.try { |json| Set(String).from_json(json) rescue nil } || Set(String).new
+    end
+
+    private def stale_images=(images : Set(String)) : Nil
+      Setting[stale_key] = images.empty? ? nil : images.to_json
+    end
+
+    private def stale_key : String
+      "stale_images.#{id}"
     end
 
     def id : String
@@ -208,6 +232,8 @@ module App
         ),
         pairing: @pairing.try { |window| window.expired? ? nil : window },
         devices: DeviceCounts.new(snapshot.try(&.devices.size) || 0, snapshot.try(&.responding) || 0),
+        update: @update_status,
+        progress: @operation ? @progress : nil,
       )
     end
 
@@ -244,6 +270,7 @@ module App
             done.send(error)
           ensure
             @operation = nil
+            @progress = nil
             wake
             publish
           end
@@ -259,6 +286,7 @@ module App
       perform("starting", wait) do
         prepare_storage
         compose(["up", "--detach", "--no-build", "--pull", "missing", "--remove-orphans"])
+        remove_old_images
       end
     end
 
@@ -271,24 +299,145 @@ module App
       perform("restarting", wait) do
         prepare_storage
         compose(["up", "--detach", "--no-build", "--pull", "missing", "--remove-orphans", "--force-recreate"])
+        remove_old_images
       end
     end
 
-    # Pulls the latest commit and image, then recreates the container if it's running
+    # Pulls the latest commit and image, recreates the container if it's running,
+    # then removes the images it replaced. The status reports each step, with
+    # download progress.
     def update(wait : Bool = false) : Nil
       perform("updating", wait) do
+        step("Fetching the repository")
         branch = @record.branch
         Command.git(["fetch", "--depth", "1", "origin", branch || "HEAD"], chdir: directory).check!
         Command.git(["reset", "--hard", "FETCH_HEAD"], chdir: directory).check!
         reload_manifest
-        manifest!
+        manifest = manifest!
         @manager.write_env(self)
-        compose(["pull"])
+
+        # what the bridge uses now, removed once the new image replaces it
+        previous = [@manager.docker.image?(manifest.image).try(&.id), @container.try(&.image_id)].compact
+        self.stale_images = stale_images.concat(previous) unless previous.empty?
+        pull_image(manifest.image)
+        # any other services' images, quick once the bridge's own is down
+        step("Checking the other images")
+        compose(["pull", "--ignore-pull-failures"])
+
         if running?
+          step("Recreating the container")
           prepare_storage
           compose(["up", "--detach", "--no-build", "--remove-orphans"])
         end
+        step("Removing old images")
+        refresh_container rescue nil
+        remove_old_images
+        check_update
       end
+    end
+
+    # Downloads an image through Docker, reporting its progress
+    private def pull_image(image : String) : Nil
+      step("Downloading #{image}")
+      last = Time.instant
+      @manager.docker.pull(image) do |progress|
+        now = Time.instant
+        next if now - last < 250.milliseconds
+        last = now
+        detail = if progress.size.zero?
+                   progress.status
+                 elsif progress.size_known?
+                   "#{Bridge.megabytes(progress.downloaded)} of #{Bridge.megabytes(progress.size)}"
+                 else
+                   "#{Bridge.megabytes(progress.downloaded)} downloaded"
+                 end
+        step("Downloading #{image}", progress.percent, detail)
+      end
+    rescue error : Docker::Error
+      # the daemon has no credentials for a private registry, compose has the CLI's
+      raise error unless error.message.to_s.matches?(/unauthorized|denied|authentication/i)
+      step("Downloading #{image}", detail: "through docker compose")
+      compose(["pull"])
+    end
+
+    def self.megabytes(bytes : Int64) : String
+      "#{(bytes / 1_000_000).round(1)} MB"
+    end
+
+    private def step(name : String, percent : Int32? = nil, detail : String? = nil) : Nil
+      @progress = UpdateProgress.new(name, percent, detail)
+      publish
+    end
+
+    # Removes the images updates replaced once no container uses them, and on
+    # Docker's classic image store any other untagged image of the bridge's
+    # repository. An image that still has a tag is never removed: something else
+    # still refers to it by name.
+    def remove_old_images : Nil
+      docker = @manager.docker
+      image = manifest!.image
+      current = docker.image?(image).try(&.id)
+      repository = Docker.repository(image)
+      stale = stale_images
+      candidates = stale.dup
+      docker.dangling_images.each do |dangling|
+        candidates << dangling.id unless dangling.digests_for(repository).empty?
+      end
+      candidates.each do |candidate|
+        next if candidate == current
+        details = docker.image?(candidate)
+        if details.nil? || !(details.repo_tags || [] of String).empty?
+          stale.delete(candidate)
+        elsif docker.remove_image(candidate)
+          Log.info { "#{id}: removed the old image #{candidate[0, 19]}" }
+          stale.delete(candidate)
+        end
+        # otherwise a container still uses it, tried again after the next start
+      end
+      self.stale_images = stale
+    rescue error : Docker::Error | Manifest::Invalid
+      Log.warn { "#{id}: couldn't remove old images: #{error.message}" }
+    end
+
+    # Compares the image on the host with the registry's, the running container
+    # with the image on the host, and the checkout with its remote
+    def check_update : UpdateStatus
+      manifest = manifest!
+      docker = @manager.docker
+      errors = [] of String
+      local = docker.image?(manifest.image)
+      latest = begin
+        docker.registry_digest(manifest.image)
+      rescue error : Docker::Error
+        errors << "Couldn't check #{manifest.image}: #{error.message}"
+        nil
+      end
+      running_image = running? ? @container.try(&.image_id) : nil
+      head = Command.git(["rev-parse", "HEAD"], chdir: directory)
+      remote = Command.git(["ls-remote", "origin", @record.branch || "HEAD"], chdir: directory)
+      remote_head = remote.success ? Bridge.remote_commit(remote.output, @record.branch) : nil
+      errors << "Couldn't check the repository: #{remote.output.lines.last?}" unless remote.success
+      status = UpdateStatus.decide(Docker.repository(manifest.image), local, latest, running_image,
+        head.success ? head.output.strip : nil, remote_head, errors.join("; ").presence)
+      @update_status = status
+      publish
+      status
+    rescue error : Manifest::Invalid | Docker::Error
+      status = UpdateStatus.new(error: error.message, checked_at: Time.utc)
+      @update_status = status
+      publish
+      status
+    end
+
+    # The commit `git ls-remote` gives for a branch or tag, preferring what an
+    # annotated tag points at
+    def self.remote_commit(output : String, branch : String?) : String?
+      refs = output.lines.compact_map do |line|
+        commit, _, ref = line.partition('\t')
+        {ref.strip, commit.strip} unless ref.blank?
+      end.to_h
+      return refs["HEAD"]? unless branch
+      refs["refs/tags/#{branch}^{}"]? || refs["refs/heads/#{branch}"]? || refs["refs/tags/#{branch}"]?
     end
 
     def running? : Bool
@@ -465,6 +614,7 @@ module App
         health: details.try(&.state.health).try(&.["Status"]?).try(&.as_s?),
         error: details.try(&.state.error).presence,
         tty: details.try(&.config.tty?) || false,
+        image_id: details.try(&.image_id),
       )
     rescue error : Docker::Error
       @container = nil

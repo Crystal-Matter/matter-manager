@@ -32,6 +32,7 @@ export interface ContainerStatus {
   started_at: string | null;
   health: string | null;
   error: string | null;
+  image_id?: string;
 }
 
 export interface Admin {
@@ -79,6 +80,36 @@ export interface BridgeStatus {
   matter: MatterStatus;
   pairing: Pairing | null;
   devices: { total: number; responding: number };
+  // left out before the first update check
+  update?: UpdateStatus;
+  // only while an update runs
+  progress?: UpdateProgress;
+}
+
+export interface UpdateStatus {
+  available: boolean;
+  reasons: string[];
+  current_digest?: string;
+  latest_digest?: string;
+  error?: string;
+  checked_at?: number;
+}
+
+export interface UpdateProgress {
+  step: string;
+  percent?: number;
+  detail?: string;
+}
+
+export interface UpdatesState {
+  auto_update: string | null;
+  next_update: number | null;
+  check_interval: number;
+  last_check: number | null;
+  next_check: number | null;
+  time_zone: string;
+  checking: boolean;
+  updating: boolean;
 }
 
 export interface Thermostat {

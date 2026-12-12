@@ -10,6 +10,7 @@
   import Settings from "../components/Settings.svelte";
   import Logs from "../components/Logs.svelte";
   import PairingPanel from "../components/PairingPanel.svelte";
+  import UpdateMeter from "../components/UpdateMeter.svelte";
 
   let { id, tab }: { id: string; tab: string } = $props();
 
@@ -72,7 +73,9 @@
             <Play size={16} strokeWidth={1.5} />Start
           </button>
         {/if}
-        <button disabled={busy || !!bridge.operation} onclick={() => act("update")}><Download size={16} strokeWidth={1.5} />Update</button>
+        <button class:primary={bridge.update?.available} disabled={busy || !!bridge.operation} onclick={() => act("update")}>
+          <Download size={16} strokeWidth={1.5} />Update
+        </button>
         <button class="quiet icon danger" title="Remove bridge" aria-label="Remove bridge" disabled={busy} onclick={remove}>
           <Trash2 size={16} strokeWidth={1.5} />
         </button>
@@ -91,6 +94,18 @@
     <div><dt>Version</dt><dd class="mono">{bridge.matter.software_version ?? "–"}</dd></div>
     <div><dt>Source</dt><dd class="mono">{shortRepository(bridge.repository)}{bridge.branch ? `#${bridge.branch}` : ""}</dd></div>
   </dl>
+
+  {#if bridge.progress}
+    <div class="card progress gap"><UpdateMeter progress={bridge.progress} /></div>
+  {:else if bridge.update?.available}
+    <div class="notice gap">
+      <Download size={16} strokeWidth={1.5} />
+      <span>Update available: {bridge.update.reasons.join(", ").toLowerCase()}{app.admin ? "" : ". Ask an admin to update it"}</span>
+    </div>
+  {/if}
+  {#if bridge.update?.error && !bridge.progress}
+    <div class="notice gap"><TriangleAlert size={16} strokeWidth={1.5} /><span>{bridge.update.error}</span></div>
+  {/if}
 
   {#if error}
     <div class="notice error gap"><TriangleAlert size={16} strokeWidth={1.5} />{error}</div>
@@ -190,6 +205,10 @@
 
   .gap {
     margin-bottom: 16px;
+  }
+
+  .progress {
+    padding: 16px 20px;
   }
 
   .pre {

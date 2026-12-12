@@ -42,6 +42,8 @@ Open `http://<server>:8540`. The first person to sign in becomes the admin. Ever
 | `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, `MICROSOFT_TENANT` | Microsoft sign in, `common` allows any account | |
 | `BRIDGE_LOG_DRIVER` | Replaces every bridge's logging driver, like `journald` to keep logs in RAM, see below | unset: each bridge's own logging settings, or a 5 MB `local` cap for a bridge that has none |
 | `BRIDGE_LOG_OPTIONS` | Options for `BRIDGE_LOG_DRIVER`, like `max-size=1m,max-file=2`. Ignored without it | 5 MB cap for `local` and `json-file`, `tag=<bridge>` for `journald` and `syslog` |
+| `TZ` | The time zone auto-update schedules run in, like `Australia/Sydney` | `UTC` |
+| `UPDATE_CHECK_INTERVAL` | Minutes between checks for newer bridge images and commits | `360` |
 | `DEVELOPER_SIGN_IN` | `true` lets anyone sign in with just a name. Only for trying it out | `false` |
 
 ### Sign in providers
@@ -73,6 +75,16 @@ RuntimeMaxUse=32M
 Run `sudo systemctl restart systemd-journald`, then add `BRIDGE_LOG_DRIVER=journald` to the manager's `.env` and run `docker compose up -d`. Running bridges are recreated once with the new driver. The Logs tab still works, and `journalctl -t <bridge>` shows the same output. If the host's Docker can't use journald, bridges fail to start with `journald is not enabled on this host`, shown on each bridge. Remove the setting and run `docker compose up -d` again to go back to each bridge's own logging.
 
 The manager writes the override to `<MANAGER_HOME>/manager/compose/<bridge>.yml` and passes it to every `docker compose` command after the bridge's own file.
+
+## Updates
+
+The manager checks every bridge for a newer image and new commits when it starts and every `UPDATE_CHECK_INTERVAL` minutes. Bridges with an update say so on their card, and **Updates** in the sidebar lists them all. Updating a bridge fetches its repository, downloads its image with progress shown, recreates the container if it was running, then removes the image it replaced.
+
+An image counts as newer when the registry's digest for its tag differs from the one the host pulled. A downloaded image the container doesn't run yet, and new commits on the bridge's branch, count too.
+
+Turn on **Update automatically** on the Updates page to update every bridge with an update on a cron schedule, like `0 3 * * *` for 3 am every day, in the `TZ` time zone. Bridges update one at a time. Changing the schedule replaces the previous one. Schedules that run more often than every 15 minutes are refused, so the manager stays within registry rate limits.
+
+Checks and downloads go through the Docker daemon, which reads public images without credentials. For an image in a private registry, the daemon needs access to the registry, or the download falls back to `docker compose pull` without progress.
 
 ## Pairing
 

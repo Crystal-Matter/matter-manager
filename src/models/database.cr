@@ -3,7 +3,7 @@ require "sqlite3"
 require "file_utils"
 
 module App
-  # The manager's SQLite database: users, API tokens and installed bridges
+  # The manager's SQLite database: users, API tokens, installed bridges and settings
   module Database
     MIGRATIONS = [
       <<-SQL,
@@ -39,6 +39,12 @@ module App
           node_id INTEGER NOT NULL UNIQUE,
           commissioned INTEGER NOT NULL DEFAULT 0,
           created_at INTEGER NOT NULL
+        )
+        SQL
+      <<-SQL,
+        CREATE TABLE IF NOT EXISTS settings (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL
         )
         SQL
     ]

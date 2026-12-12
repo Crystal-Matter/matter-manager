@@ -24,6 +24,10 @@ shards:
     git: https://github.com/naqvis/crimage.git
     version: 1.0.5+git.commit.7d3244a3850646e3d398cef071f7c3e3f52c7518
 
+  cron_parser:
+    git: https://github.com/kostya/cron_parser.git
+    version: 0.4.0
+
   db:
     git: https://github.com/crystal-lang/crystal-db.git
     version: 0.15.0
@@ -39,6 +43,10 @@ shards:
   exception_page:
     git: https://github.com/crystal-loot/exception_page.git
     version: 0.5.0
+
+  future:
+    git: https://github.com/crystal-community/future.cr.git
+    version: 1.1.0
 
   habitat:
     git: https://github.com/luckyframework/habitat.git
@@ -83,6 +91,10 @@ shards:
   sqlite3:
     git: https://github.com/crystal-lang/crystal-sqlite3.git
     version: 0.24.0
+
+  tasker:
+    git: https://github.com/spider-gazelle/tasker.git
+    version: 3.1.0
 
   tlv:
     git: https://github.com/crystal-matter/tlv.git

@@ -198,7 +198,8 @@ button.quiet:hover:not(:disabled) {
   color: var(--text);
 }
 
-button.small {
+button.small,
+.button.small {
   height: 28px;
   padding: 0 10px;
   border-radius: 6px;

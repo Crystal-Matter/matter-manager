@@ -121,6 +121,8 @@
             <dt>Paired with</dt><dd>${admins.length ? text(admins.join(", ")) : bridge.matter.commissioned ? "Only the manager" : "Nothing yet"}</dd>
             <dt>Restarts</dt><dd class="mono">${bridge.container?.restart_count ?? 0}</dd>
             ${bridge.matter.software_version ? `<dt>Version</dt><dd class="mono">${text(bridge.matter.software_version)}</dd>` : ""}
+            ${bridge.progress ? `<dt>Updating</dt><dd>${text(bridge.progress.step)}${bridge.progress.percent != null ? ` <span class="mono">${bridge.progress.percent}%</span>` : ""}</dd>`
+              : bridge.update?.available ? `<dt>Update</dt><dd>${text(bridge.update.reasons.join(", "))}</dd>` : ""}
           </dl>
           ${problem ? `<p class="problem">${text(problem)}</p>` : ""}
         </article>`;

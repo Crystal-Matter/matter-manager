@@ -12,7 +12,7 @@ Installing and testing a bridge:
 3. `bridges_start` with `wait: true` pulls the image and starts the container. The manager then pairs with the bridge by itself, using the pairing code the bridge prints, and opens a 15 minute pairing window.
 4. `bridges_show` and `bridges_logs` show whether the bridge is healthy. Check `matter.error`, `devices.responding` and `devices.total`, and search the logs for `ERROR` or `WARN`.
 5. `devices_index` lists the devices with their state. `devices_command` controls one device, and its result shows the state afterwards, so you can confirm the change. `bridges_matter_read` reads any attribute, which is useful when a device type isn't covered by the commands.
-6. After pushing a new image or commit, `bridges_update` pulls both and recreates the container.
+6. After pushing a new image or commit, `bridges_check_update` confirms the manager sees it and `bridges_update` pulls both, recreates the container and removes the old image. With `wait: false` the status's `progress` shows each step and the download. `updates_check` checks every bridge, and `update` in each bridge's status says what's out of date.
 7. `bridges_open_pairing_window` returns the QR code and manual code a person enters in their home app to add the bridge.
 
 Attribute and command IDs are decimal in tool arguments. For example, Thermostat is cluster 513 (0x0201), FanControl 514 (0x0202), OnOff 6 and BridgedDeviceBasicInformation 57 (0x0039).

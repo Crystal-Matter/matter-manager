@@ -51,6 +51,9 @@ module App
   # How often bridges are polled over Matter for their status
   POLL_INTERVAL = (ENV["MATTER_POLL_INTERVAL"]? || 15).to_i.seconds
 
+  # How often bridges are checked for newer images and commits
+  UPDATE_CHECK_INTERVAL = (ENV["UPDATE_CHECK_INTERVAL"]? || 360).to_i.minutes
+
   # The address bridges are reached at over Matter, they share the host network
   BRIDGE_HOST = ENV["BRIDGE_HOST"]? || "127.0.0.1"
 

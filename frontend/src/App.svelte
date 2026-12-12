@@ -9,6 +9,7 @@
   import AddBridge from "./pages/AddBridge.svelte";
   import People from "./pages/People.svelte";
   import Tokens from "./pages/Tokens.svelte";
+  import Updates from "./pages/Updates.svelte";
 
   let failure = $state<string | null>(null);
 
@@ -39,6 +40,8 @@
             <People />
           {:else if router.route.name === "tokens"}
             <Tokens />
+          {:else if router.route.name === "updates"}
+            <Updates />
           {:else}
             <h1>Not found</h1>
             <p class="secondary" style="margin-top: 8px">There's nothing at this address. <a class="link" href="#/">Back to bridges</a></p>

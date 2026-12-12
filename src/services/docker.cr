@@ -92,6 +92,105 @@ module App
       getter config : Config
     end
 
+    # the parts of `GET /images/:name/json` and `GET /images/json` the manager uses
+    struct Image
+      include JSON::Serializable
+
+      @[JSON::Field(key: "Id")]
+      getter id : String
+      @[JSON::Field(key: "RepoTags")]
+      getter repo_tags : Array(String)? = nil
+      # `repository@sha256:...` for each registry digest the image was pulled at
+      @[JSON::Field(key: "RepoDigests")]
+      getter repo_digests : Array(String)? = nil
+
+      # the registry digests this image was pulled at for a repository
+      def digests_for(repository : String) : Array(String)
+        (repo_digests || [] of String).compact_map do |entry|
+          name, _, digest = entry.partition('@')
+          digest if Docker.repository(name) == repository
+        end
+      end
+    end
+
+    # A pull's progress, combined from the progress of each layer. Layers
+    # announce themselves first and give their size once they start downloading,
+    # one after another on some image stores, so sizes not known yet are estimated
+    # and the percentage never goes backwards.
+    class PullProgress
+      getter status : String = "Waiting"
+      getter? finished = false
+      @layers = {} of String => {Int64, Int64}
+      # layers announced that haven't given their size yet
+      @pending = Set(String).new
+      @percent : Int32? = nil
+
+      # applies one line of the pull's JSON stream
+      def apply(event : JSON::Any) : Nil
+        status = event["status"]?.try(&.as_s?) || return
+        layer = event["id"]?.try(&.as_s?)
+        # lines without a layer describe the whole pull, like "Status: Downloaded newer image"
+        unless layer && event["progressDetail"]?
+          @status = status
+          @finished = true if status.starts_with?("Digest:") || status.starts_with?("Status:")
+          update_percent
+          return
+        end
+        detail = event["progressDetail"]
+        case status
+        when "Pulling fs layer", "Waiting"
+          @pending << layer unless @layers.has_key?(layer)
+        when "Already exists"
+          @pending.delete(layer)
+        when "Downloading"
+          @status = "Downloading"
+          if total = detail["total"]?.try(&.as_i64?)
+            @layers[layer] = {detail["current"]?.try(&.as_i64?) || 0_i64, total}
+            @pending.delete(layer)
+          end
+        when "Download complete", "Pull complete"
+          @pending.delete(layer)
+          if size = @layers[layer]?.try(&.[1])
+            @layers[layer] = {size, size}
+          end
+        when "Extracting"
+          @status = "Extracting"
+        end
+        update_percent
+      end
+
+      def downloaded : Int64
+        @layers.values.sum(&.[0])
+      end
+
+      # the size of the layers whose size is known
+      def size : Int64
+        @layers.values.sum(&.[1])
+      end
+
+      # true once every layer still to download has given its size
+      def size_known? : Bool
+        @pending.empty?
+      end
+
+      # 0 to 100, or nil before any layer's size is known
+      def percent : Int32?
+        @percent
+      end
+
+      private def update_percent : Nil
+        if @finished
+          @percent = 100 if @percent || size > 0
+          return
+        end
+        known = size
+        return if known.zero?
+        estimate = known + @pending.size * (known // @layers.size)
+        value = ((downloaded * 100) // estimate).to_i.clamp(0, 99)
+        @percent = {value, @percent || 0}.max
+      end
+    end
+
     # one line of container output
     record LogLine, stream : String, time : Time?, text : String do
       include JSON::Serializable
@@ -149,6 +248,86 @@ module App
 
     def restart(id : String, timeout : Int32 = 30) : Nil
       check!(request("POST", "/containers/#{id}/restart?t=#{timeout}"))
+    end
+
+    # A local image by name or ID, nil when the host doesn't have it
+    def image?(name : String) : Image?
+      response = request("GET", "/images/#{name}/json")
+      return if response.status_code == 404
+      check!(response)
+      Image.from_json(response.body)
+    end
+
+    # The digest the registry has for an image reference, through the daemon so
+    # it uses the daemon's registry settings
+    def registry_digest(reference : String) : String
+      response = request("GET", "/distribution/#{reference}/json")
+      check!(response)
+      JSON.parse(response.body)["Descriptor"]["digest"].as_s
+    end
+
+    # Pulls an image, yielding progress as layers download
+    def pull(reference : String, & : PullProgress ->) : Nil
+      name, tag = Docker.split_tag(reference)
+      query = URI::Params.build do |params|
+        params.add "fromImage", name
+        params.add "tag", tag
+      end
+      progress = PullProgress.new
+      with_client(read_timeout: 10.minutes) do |client, _socket|
+        client.post("#{api}/images/create?#{query}", headers: headers) do |response|
+          unless response.success?
+            message = JSON.parse(response.body_io.gets_to_end)["message"]?.try(&.as_s?) rescue nil
+            raise Error.new(message || "pull failed with #{response.status_code}", response.status_code)
+          end
+          response.body_io.each_line do |line|
+            next if line.blank?
+            event = JSON.parse(line)
+            # a failure part way through still answers 200, the stream says why
+            if message = event["error"]?.try(&.as_s?)
+              raise Error.new(message, 500)
+            end
+            progress.apply(event)
+            yield progress
+          end
+        end
+      end
+    end
+
+    # Untagged images left behind when a newer image took their tag
+    def dangling_images : Array(Image)
+      filters = {"dangling" => ["true"]}.to_json
+      response = request("GET", "/images/json?filters=#{URI.encode_www_form(filters)}")
+      check!(response)
+      Array(Image).from_json(response.body)
+    end
+
+    # Removes an image. Returns false when a container still uses it.
+    def remove_image(id : String) : Bool
+      response = request("DELETE", "/images/#{id}")
+      return false if response.status_code == 409
+      check!(response, allow: [404])
+      true
+    end
+
+    # `stakach/daikin_ac-matter:latest` is `{"stakach/daikin_ac-matter", "latest"}`
+    def self.split_tag(reference : String) : {String, String}
+      name = reference.split('@', 2).first
+      slash = name.rindex('/') || -1
+      colon = name.rindex(':')
+      if colon && colon > slash
+        {name[0, colon], name[(colon + 1)..]}
+      else
+        {name, "latest"}
+      end
+    end
+
+    # The repository of an image reference, written the way Docker Hub images are
+    # listed: without the docker.io/ and library/ prefixes
+    def self.repository(reference : String) : String
+      name = split_tag(reference)[0]
+      name = name.lchop("docker.io/").lchop("index.docker.io/").lchop("registry-1.docker.io/")
+      name.lchop("library/")
     end
 
     # The container's recent output, oldest first

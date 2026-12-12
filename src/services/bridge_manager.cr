@@ -18,6 +18,7 @@ module App
     getter docker : Docker
     getter matter : MatterController
     getter hub : StatusHub
+    getter updates : UpdateScheduler { UpdateScheduler.new(self) }
 
     @bridges = {} of String => Bridge
     @lock = Mutex.new
@@ -31,6 +32,7 @@ module App
       @@instance = bridges
       bridges.load
       bridges.watch_docker_events
+      bridges.updates.start
       bridges
     end
 
@@ -121,6 +123,7 @@ module App
       bridge.stop_supervising
       @lock.synchronize { @bridges.delete(id) }
       BridgeRecord.delete(id)
+      Setting["stale_images.#{id}"] = nil
       FileUtils.rm_rf(bridge.directory)
       @hub.publish("removed", {id: id})
       Log.info { "removed #{id}" }

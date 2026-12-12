@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Server, Plus, Users, KeyRound, LogOut } from "@lucide/svelte";
+  import { Server, Plus, Users, KeyRound, LogOut, Download } from "@lucide/svelte";
   import { app } from "../lib/state.svelte";
   import { router, bridgePath } from "../lib/router.svelte";
   import { bridgeLamp } from "../lib/format";
@@ -36,6 +36,11 @@
         <span>Add a bridge</span>
       </a>
     {/if}
+    <a class="row" class:active={route.name === "updates"} href="#/updates">
+      <Download size={16} strokeWidth={1.5} />
+      <span>Updates</span>
+      {#if app.updatable.length}<span class="count mono available">{app.updatable.length}</span>{/if}
+    </a>
   </div>
 
   <div class="group">
@@ -208,5 +213,9 @@
       border-right: 0;
       border-bottom: 1px solid var(--line);
     }
+  }
+
+  .count.available {
+    color: var(--accent-ink);
   }
 </style>

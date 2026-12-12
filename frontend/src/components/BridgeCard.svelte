@@ -1,6 +1,8 @@
 <script lang="ts">
-  import { QrCode, ArrowRight } from "@lucide/svelte";
+  import { QrCode, ArrowRight, Download } from "@lucide/svelte";
   import type { BridgeStatus } from "../lib/types";
+  import { api } from "../lib/api";
+  import UpdateMeter from "./UpdateMeter.svelte";
   import { bridgeLamp, bridgeSummary, since, shortRepository } from "../lib/format";
   import { bridgePath } from "../lib/router.svelte";
   import { app } from "../lib/state.svelte";
@@ -12,6 +14,16 @@
   const uptime = $derived(bridge.container?.running ? since(bridge.container.started_at) : "");
   const homeAdmins = $derived(bridge.matter.admins.filter((admin) => !admin.manager));
   const share = $derived(bridge.devices.total ? (bridge.devices.responding / bridge.devices.total) * 100 : 0);
+  let updateError = $state<string | null>(null);
+
+  async function update() {
+    updateError = null;
+    try {
+      app.update(await api.post<BridgeStatus>(`/api/bridges/${encodeURIComponent(bridge.id)}/update`));
+    } catch (failure) {
+      updateError = (failure as Error).message;
+    }
+  }
 </script>
 
 <article class="bridge card">
@@ -52,16 +64,27 @@
     </div>
   </dl>
 
-  {#if bridge.operation_error || bridge.manifest_error}
-    <p class="problem">{bridge.operation_error ?? bridge.manifest_error}</p>
+  {#if bridge.progress}
+    <UpdateMeter progress={bridge.progress} />
+  {:else if bridge.update?.available}
+    <p class="update"><span class="dot" aria-hidden="true"></span>Update available<span class="muted">{` · ${bridge.update.reasons[0]}`}</span></p>
   {/if}
 
-  {#if app.admin && bridge.container?.running && bridge.matter.commissioned}
+  {#if updateError || bridge.operation_error || bridge.manifest_error}
+    <p class="problem">{updateError ?? bridge.operation_error ?? bridge.manifest_error}</p>
+  {/if}
+
+  {#if app.admin && ((bridge.container?.running && bridge.matter.commissioned) || bridge.update?.available)}
     <div class="actions">
-      <a class="button small" href={bridgePath(bridge.id, "pairing")}>
-        <QrCode size={16} strokeWidth={1.5} />
-        {bridge.pairing ? "Pairing window open" : "Pair with a home controller"}
-      </a>
+      {#if bridge.container?.running && bridge.matter.commissioned}
+        <a class="button small" href={bridgePath(bridge.id, "pairing")}>
+          <QrCode size={16} strokeWidth={1.5} />
+          {bridge.pairing ? "Pairing window open" : "Pair with a home controller"}
+        </a>
+      {/if}
+      {#if bridge.update?.available}
+        <button class="small" disabled={!!bridge.operation} onclick={update}><Download size={16} strokeWidth={1.5} />Update</button>
+      {/if}
     </div>
   {/if}
 </article>
@@ -167,5 +190,24 @@
   .actions {
     display: flex;
     gap: 8px;
+  }
+
+  .update {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .dot {
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
   }
 </style>

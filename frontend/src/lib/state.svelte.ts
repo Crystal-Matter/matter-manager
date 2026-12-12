@@ -1,5 +1,5 @@
 import { api, socketUrl, ApiError } from "./api";
-import type { BridgeStatus, User } from "./types";
+import type { BridgeStatus, UpdatesState, User } from "./types";
 
 // The signed in user and every bridge's live status
 
@@ -7,12 +7,18 @@ class AppState {
   user = $state<User | null>(null);
   loaded = $state(false);
   bridges = $state<Record<string, BridgeStatus>>({});
+  updates = $state<UpdatesState | null>(null);
   connected = $state(false);
   #socket: WebSocket | null = null;
   #retry = 1000;
 
   get admin(): boolean {
     return this.user?.role === "admin";
+  }
+
+  // bridges with an update waiting
+  get updatable(): BridgeStatus[] {
+    return this.bridgeList.filter((bridge) => bridge.update?.available);
   }
 
   get bridgeList(): BridgeStatus[] {
@@ -24,6 +30,7 @@ class AppState {
       this.user = await api.get<User>("/api/users/current");
       const bridges = await api.get<BridgeStatus[]>("/api/bridges");
       this.bridges = Object.fromEntries(bridges.map((bridge) => [bridge.id, bridge]));
+      this.updates = await api.get<UpdatesState>("/api/updates");
       this.listen();
     } catch (error) {
       if (!(error instanceof ApiError && error.status === 401)) throw error;
@@ -54,6 +61,7 @@ class AppState {
       const message = JSON.parse(event.data);
       if (message.type === "bridge") this.update(message.data);
       if (message.type === "removed") this.remove(message.data.id);
+      if (message.type === "updates") this.updates = message.data;
     };
     socket.onclose = () => {
       this.connected = false;

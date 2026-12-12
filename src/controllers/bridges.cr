@@ -83,13 +83,23 @@ class App::Bridges < App::Authenticated
   end
 
   # updates the bridge: pulls the latest commit of its repository and its latest
-  # image, then recreates the container if it's running
+  # image, recreates the container if it's running and removes the image it
+  # replaced. Returns straight away unless wait is true, the status's progress
+  # shows each step and the download.
   @[AC::Route::POST("/:id/update")]
   def update(id : String, wait : Bool = false) : Bridge::Status
     require_admin!
     bridge = bridges.find(id)
     bridge.update(wait)
     bridge.status
+  end
+
+  # checks the bridge for a newer image or new commits now. update shows the result
+  # in the bridge's status too.
+  @[AC::MCP(behaviour: :idempotent)]
+  @[AC::Route::POST("/:id/check_update")]
+  def check_update(id : String) : UpdateStatus
+    bridges.find(id).check_update
   end
 
   # checks the container and Matter node now rather than waiting for the next poll
