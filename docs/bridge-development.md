@@ -114,6 +114,61 @@ See `configure_units` in daikin_ac-matter's `bridge.cr`.
 
 **Names.** Set `node_label` from the configured name, falling back to a name built from the address, at most 32 bytes.
 
+## Versions: SoftwareVersion and ConfigurationVersion
+
+Home controllers read a bridge's structure once, when they first see it: its endpoints, each endpoint's device types and clusters, and fixed attributes like FeatureMap. Then they cache it. Two Basic Information attributes tell them when to look again.
+
+**SoftwareVersion** (`0x0009`) and **SoftwareVersionString** (`0x000A`) identify the bridge's build. Both are fixed while the bridge runs, and the number must increase with every release. Take them from `shard.yml`, so a release only bumps the version there:
+
+```crystal
+module DaikinMatter
+  VERSION = {{ `shards version "#{__DIR__}"`.chomp.stringify }}
+
+  # 1.4.2 becomes 1_004_002, increasing with every release
+  SOFTWARE_VERSION = VERSION.split('.').first(3).map(&.to_u32).reduce(0_u32) { |total, part| total * 1000 + part }
+end
+
+class Bridge < Matter::Device
+  def software_version : UInt32
+    SOFTWARE_VERSION
+  end
+
+  def software_version_string : String
+    VERSION
+  end
+end
+```
+
+Bump the `shard.yml` version for every image you publish: the patch number for fixes, the minor number for new features. The manager shows the version string, and controllers use the number to tell builds apart.
+
+**ConfigurationVersion** (`0x0018`) counts changes to the bridge's structure. It's stored with the bridge's Matter state and never goes backwards. A controller that sees it change re-reads the bridge. Matter 1.4 added it, and controllers that predate 1.4 ignore it, so recreate endpoints too (see below).
+
+- **Devices added or removed while running.** `add_endpoint` and `remove_endpoint` bump it for you, but only once the bridge has started.
+- **Structure changes made at start up.** The reference bridges rebuild their endpoints from the configuration before the bridge starts, so nothing bumps automatically. This covers new clusters in a template, changed features, a device added to or removed from the configuration, and fixed attributes like the fan's rock support. Record a fingerprint of the structure in storage and compare it once the bridge is running:
+
+  ```crystal
+  # Bump STRUCTURE_REVISION whenever a release changes a template's device types,
+  # clusters, features or fixed attributes
+  STRUCTURE_REVISION = 2
+
+  # @storage is the Matter::Storage::Backend passed to initialize, keep a reference to it
+  protected def on_started : Nil
+    fingerprint = "#{STRUCTURE_REVISION}:#{endpoint_ids.sort.join(',')}"
+    stored = @storage.read("daikin_matter", "structure").try { |record| record["fingerprint"]?.as?(String) }
+    unless stored == fingerprint
+      # nothing stored means a new bridge, which controllers haven't cached yet
+      basic_info.increase_configuration_version if stored
+      @storage.write("daikin_matter", "structure", Matter::Storage::Document{"fingerprint" => fingerprint})
+    end
+    # ... start the device workers
+  end
+  ```
+
+- **One bridged device changed.** Bridged Device Basic Information has its own optional ConfigurationVersion. Give each template `configuration_version: 1_u32` on its `Info` cluster. When one device's configuration changes, call `increase_bridged_configuration_version(endpoint_id)`, which also bumps the bridge's own version. A config edit that changes what the device exposes counts, like a different swing setting. A changed name doesn't, because `node_label` is reported like any other attribute.
+- **Not structure.** Attribute values like temperatures, modes and reachability, and the bridge's own code fixes, don't change ConfigurationVersion. Code fixes change SoftwareVersion.
+
+**Make structure changes safe for controllers that ignore the version.** Apple Home doesn't reliably re-read an endpoint it already knows. So when a release changes an existing endpoint's clusters, features or fixed attributes, also give that endpoint a new number: remove it and add it again, as `configure_units` does in daikin_ac-matter when the swing setting changes. The home app sees an accessory removed and a new one added, so it reads the new shape, but it drops that accessory's room and automations. Prefer adding capabilities as new endpoints, and call out any release that recreates endpoints in its notes. New attribute values in clusters a controller already knows need none of this.
+
 ## Matter clusters and the protocol lock
 
 Use the standard clusters for the device kind, so every controller and the manager understand them:
@@ -160,6 +215,12 @@ services:
     environment:
       MATTER_PORT: "${MATTER_PORT:-5540}"
       LOG_LEVEL: "${LOG_LEVEL:-info}"
+    # at most 5 MB of output, in two compressed files
+    logging:
+      driver: local
+      options:
+        max-size: "2500k"
+        max-file: "2"
     volumes:
       - type: bind
         source: ./config.yaml
@@ -175,6 +236,15 @@ services:
 ```
 
 Use bind mounts, never named volumes. The manager keeps each bridge's files in its checkout, so they're backed up and removed together.
+
+### Logs
+
+Home servers usually run from SD cards or small flash drives, which are slow to write and wear out. Keep a bridge's output small:
+
+- **Cap it.** Every service sets the `logging` block above: the `local` driver keeps at most two 2.5 MB files and compresses the older one. Without a cap, Docker's default `json-file` driver grows until the disk fills.
+- **Don't pick a different driver in the compose file.** The manager reads the pairing code and the Logs tab through `docker logs`, so the driver must support reading logs back, which rules out `none`, `syslog` and `gelf`. Don't use `journald` here either: Docker rejects `max-size` for it, and Docker Desktop doesn't have it, which would break local development.
+- **Log little at `info`.** Log startup, configuration problems, changes sent to devices, devices going offline and coming back, and errors. Log every poll and every Matter message only at `debug`. The Matter library logs mDNS and every interaction at `debug`, several lines a second, so never ship `debug` as the default.
+- **Keeping logs in RAM is the host's choice.** Docker has no RAM-only driver that `docker logs` can read except `journald` with volatile storage. On the host, set `Storage=volatile` and a `RuntimeMaxUse=` limit in `/etc/systemd/journald.conf`, and use the `journald` driver. Logs then live in `/run`, which is RAM, and are lost on reboot. Changing the driver is a host decision rather than something each bridge repository does, because of the restrictions above.
 
 Publish with `scripts/publish-image.sh`, which runs `docker buildx build --pull --platform linux/amd64,linux/arm64 --tag <image>:latest --push .`
 

@@ -54,4 +54,5 @@ Add `"x-secret": true` to fields like device keys and passwords. They're masked 
 
 - `.gitignore` lists `config.yaml`, `.env` and the storage directory, so nothing the manager writes is committed.
 - The compose service uses `image:` and `network_mode: host`. It reads the port from `${MATTER_PORT:-...}` and the user from `${MATTER_UID:-1000}:${MATTER_GID:-1000}`. It bind mounts `./config.yaml` read only and `./matter-data` to `/data`, with no named volumes.
-- The image is published for linux/amd64 and linux/arm64.
+- The compose service caps its logs with `logging: {driver: local, options: {max-size: "2500k", max-file: "2"}}`.
+- The image is published for linux/amd64 and linux/arm64, and every release bumps the `shard.yml` version that SoftwareVersion comes from.

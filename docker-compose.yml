@@ -31,6 +31,12 @@ services:
       MICROSOFT_TENANT: "${MICROSOFT_TENANT:-common}"
       # sign in with just a name, for a first run before a provider is set up
       DEVELOPER_SIGN_IN: "${DEVELOPER_SIGN_IN:-false}"
+    # at most 5 MB of output, servers often run from SD cards
+    logging:
+      driver: local
+      options:
+        max-size: "2500k"
+        max-file: "2"
     volumes:
       # :ro stops the socket file being replaced, it doesn't limit the Docker API
       - /var/run/docker.sock:/var/run/docker.sock:ro
