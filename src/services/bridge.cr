@@ -129,6 +129,9 @@ module App
     @tried_codes = {} of String => Time
     @commissioned_at : Time? = nil
 
+    # set when the manager starts with different host settings, see ComposeOverride
+    property? override_changed = false
+
     def initialize(@record : BridgeRecord, @manager : BridgeManager)
       @link = @manager.matter.link(@record.node_id.to_u64, peer)
       reload_manifest
@@ -264,13 +267,10 @@ module App
     end
 
     def restart(wait : Bool = false) : Nil
+      # recreated rather than restarted, so changes to .env and the override apply
       perform("restarting", wait) do
-        if running?
-          compose(["restart"])
-        else
-          prepare_storage
-          compose(["up", "--detach", "--no-build", "--pull", "missing", "--remove-orphans"])
-        end
+        prepare_storage
+        compose(["up", "--detach", "--no-build", "--pull", "missing", "--remove-orphans", "--force-recreate"])
       end
     end
 
@@ -296,11 +296,43 @@ module App
     end
 
     def compose(args : Array(String)) : Command::Result
-      Command.compose(directory, manifest!.compose, args).check!
+      files = [manifest!.compose]
+      files << override_path if File.exists?(override_path)
+      Command.compose(directory, files, args).check!
+    end
+
+    # The manager's own compose layer for this bridge, see ComposeOverride
+    def override_path : String
+      File.join(STATE_PATH, "compose", "#{id}.yml")
+    end
+
+    # Writes the override for the current host settings, or removes it when
+    # there's nothing to override. Returns true when it changed.
+    def write_override : Bool
+      content = begin
+        ComposeOverride.content(manifest!.service, id, ComposeOverride.driver,
+          ComposeOverride.parse_options(ENV["BRIDGE_LOG_OPTIONS"]?))
+      rescue error : ArgumentError
+        Log.error { "#{id}: #{error.message}, leaving its logging settings alone" }
+        nil
+      end
+      existing = File.exists?(override_path) ? File.read(override_path) : nil
+      return false if existing == content
+
+      if content
+        Dir.mkdir_p(File.dirname(override_path))
+        File.write(override_path, content)
+      else
+        File.delete?(override_path)
+      end
+      true
     end
 
     private def prepare_storage : Nil
       @manager.write_env(self)
+      write_override
+      # this start applies it
+      self.override_changed = false
       manifest!.storage.try { |storage| Dir.mkdir_p(File.join(directory, storage)) }
       if (config = manifest!.config) && !File.exists?(File.join(directory, config.file))
         raise "#{config.file} hasn't been written, configure the bridge first"
@@ -390,6 +422,12 @@ module App
 
     def poll : Nil
       refresh_container
+      # a container left "created" failed to start, likely with the previous settings
+      if override_changed? && (running? || @container.try(&.state) == "created")
+        self.override_changed = false
+        Log.info { "#{id}: recreating the container for the new logging settings" }
+        restart
+      end
       unless running?
         @link.disconnect
         @matter_error = nil

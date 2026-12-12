@@ -43,10 +43,11 @@ module App
     # docker compose for a bridge checkout, using its `.env`. The manager's own
     # environment would override `.env` (its LOG_LEVEL, say), so only what compose
     # itself needs is passed on.
-    def self.compose(directory : String, compose_file : String, args : Array(String)) : Result
+    # Later files override earlier ones, like the manager's ComposeOverride.
+    def self.compose(directory : String, files : Array(String), args : Array(String)) : Result
       env = COMPOSE_ENV.each_with_object({} of String => String) { |name, vars| ENV[name]?.try { |value| vars[name] = value } }
-      run(DOCKER_BIN, ["compose", "--project-directory", directory, "-f", File.join(directory, compose_file)] + args,
-        directory, env, clear_env: true)
+      file_args = files.flat_map { |file| ["-f", File.expand_path(file, directory)] }
+      run(DOCKER_BIN, ["compose", "--project-directory", directory] + file_args + args, directory, env, clear_env: true)
     end
   end
 end

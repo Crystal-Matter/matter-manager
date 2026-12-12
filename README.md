@@ -40,6 +40,8 @@ Open `http://<server>:8540`. The first person to sign in becomes the admin. Ever
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign in | |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | GitHub sign in | |
 | `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, `MICROSOFT_TENANT` | Microsoft sign in, `common` allows any account | |
+| `BRIDGE_LOG_DRIVER` | Replaces every bridge's logging driver, like `journald` to keep logs in RAM, see below. Unset leaves each bridge's own 5 MB cap | |
+| `BRIDGE_LOG_OPTIONS` | Options for that driver, like `max-size=1m,max-file=2` | `tag=<bridge>` for journald |
 | `DEVELOPER_SIGN_IN` | `true` lets anyone sign in with just a name. Only for trying it out | `false` |
 
 ### Sign in providers
@@ -57,6 +59,20 @@ The manager is meant for a home network. Anyone who can reach it and sign in can
 ### The Docker socket
 
 The manager controls Docker to run bridges, the way Watchtower does. Mounting the socket read only stops the file from being replaced, but it doesn't limit the Docker API. Anyone who is an admin in the manager can run containers on the server.
+
+### Keeping logs off the SD card
+
+Each bridge keeps at most 5 MB of output on disk. To keep bridge logs in RAM instead, use journald with volatile storage. Logs then live in `/run` and are lost on reboot. In `/etc/systemd/journald.conf`:
+
+```ini
+[Journal]
+Storage=volatile
+RuntimeMaxUse=32M
+```
+
+Run `sudo systemctl restart systemd-journald`, then add `BRIDGE_LOG_DRIVER=journald` to the manager's `.env` and run `docker compose up -d`. Running bridges are recreated once with the new driver. The Logs tab still works, and `journalctl -t <bridge>` shows the same output. If the host's Docker can't use journald, bridges fail to start with `journald is not enabled on this host`, shown on each bridge. Remove the setting and run `docker compose up -d` again to go back to each bridge's own logging.
+
+The manager writes the override to `<MANAGER_HOME>/manager/compose/<bridge>.yml` and passes it to every `docker compose` command after the bridge's own file.
 
 ## Pairing
 

@@ -21,7 +21,7 @@
       <h2>{bridge.title}</h2>
       <ArrowRight class="go" size={16} strokeWidth={1.5} />
     </div>
-    <p class="meta">{shortRepository(bridge.repository)} · udp {bridge.port}</p>
+    <p class="meta">{shortRepository(bridge.repository)} · udp {bridge.port}{#if bridge.matter.software_version} · v{bridge.matter.software_version}{/if}</p>
   </a>
 
   <dl class="facts">

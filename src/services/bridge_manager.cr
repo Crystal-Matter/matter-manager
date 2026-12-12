@@ -39,6 +39,7 @@ module App
       Dir.mkdir_p(BRIDGES_PATH)
       BridgeRecord.all.each do |record|
         bridge = Bridge.new(record, self)
+        bridge.override_changed = (bridge.write_override rescue false)
         @lock.synchronize { @bridges[record.id] = bridge }
         spawn(name: "supervise #{record.id}") { bridge.supervise }
       end
