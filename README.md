@@ -40,8 +40,8 @@ Open `http://<server>:8540`. The first person to sign in becomes the admin. Ever
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign in | |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | GitHub sign in | |
 | `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, `MICROSOFT_TENANT` | Microsoft sign in, `common` allows any account | |
-| `BRIDGE_LOG_DRIVER` | Replaces every bridge's logging driver, like `journald` to keep logs in RAM, see below. Unset leaves each bridge's own 5 MB cap | |
-| `BRIDGE_LOG_OPTIONS` | Options for that driver, like `max-size=1m,max-file=2` | `tag=<bridge>` for journald |
+| `BRIDGE_LOG_DRIVER` | Replaces every bridge's logging driver, like `journald` to keep logs in RAM, see below | unset: each bridge's own logging settings, or a 5 MB `local` cap for a bridge that has none |
+| `BRIDGE_LOG_OPTIONS` | Options for `BRIDGE_LOG_DRIVER`, like `max-size=1m,max-file=2`. Ignored without it | 5 MB cap for `local` and `json-file`, `tag=<bridge>` for `journald` and `syslog` |
 | `DEVELOPER_SIGN_IN` | `true` lets anyone sign in with just a name. Only for trying it out | `false` |
 
 ### Sign in providers
@@ -62,7 +62,7 @@ The manager controls Docker to run bridges, the way Watchtower does. Mounting th
 
 ### Keeping logs off the SD card
 
-Each bridge keeps at most 5 MB of output on disk. To keep bridge logs in RAM instead, use journald with volatile storage. Logs then live in `/run` and are lost on reboot. In `/etc/systemd/journald.conf`:
+Each bridge keeps at most 5 MB of output on disk. Bridges set this in their compose files, and the manager adds the same cap to any bridge that doesn't, rather than leave it to Docker's unbounded default. To keep bridge logs in RAM instead, use journald with volatile storage. Logs then live in `/run` and are lost on reboot. In `/etc/systemd/journald.conf`:
 
 ```ini
 [Journal]

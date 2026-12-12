@@ -1,8 +1,11 @@
 module App
   # A compose file the manager layers over a bridge's own, for settings that are
-  # the host's choice rather than the bridge's. Today that's the logging driver:
-  # BRIDGE_LOG_DRIVER=journald keeps every bridge's output in the journal, which
-  # lives in RAM when journald is set to volatile storage.
+  # the host's choice rather than the bridge's. Today that's logging:
+  #
+  # - BRIDGE_LOG_DRIVER=journald keeps every bridge's output in the journal, which
+  #   lives in RAM when journald is set to volatile storage.
+  # - Without it, a bridge whose compose service sets no logging gets the 5 MB
+  #   `local` cap, instead of Docker's default unbounded json-file log.
   module ComposeOverride
     Log = App::Log.for("compose")
 
@@ -35,9 +38,28 @@ module App
       driver
     end
 
+    # Whether the bridge's compose file sets logging for its service. Unreadable
+    # files count as setting it, so the manager never overrides on a guess.
+    def self.sets_logging?(compose_yaml : String, service : String) : Bool
+      services = YAML.parse(compose_yaml)["services"]?.try(&.as_h?)
+      definition = services.try(&.[YAML::Any.new(service)]?).try(&.as_h?)
+      return true unless definition
+      definition.has_key?(YAML::Any.new("logging"))
+    rescue YAML::ParseException
+      true
+    end
+
     # The override for a bridge's compose service, nil when there's nothing to override
-    def self.content(service : String, bridge_id : String, driver : String?, options : Hash(String, String)) : String?
-      return unless driver
+    def self.content(service : String, bridge_id : String, driver : String?, options : Hash(String, String),
+                     bridge_sets_logging : Bool = true) : String?
+      reason = "BRIDGE_LOG_DRIVER"
+      unless driver
+        return if bridge_sets_logging
+        # the bridge left logging to Docker, which doesn't limit it by default
+        driver = "local"
+        options = DEFAULT_CAP
+        reason = "a bridge without logging settings, it caps them at 5 MB"
+      end
       options = options.dup
       if options.empty?
         options.merge!(DEFAULT_CAP) if CAPPED_DRIVERS.includes?(driver)
@@ -46,7 +68,7 @@ module App
       end
 
       String.build do |yaml|
-        yaml << "# Written by matter-manager from BRIDGE_LOG_DRIVER, it's replaced on every start\n"
+        yaml << "# Written by matter-manager for " << reason << ", it's replaced on every start\n"
         yaml << "services:\n"
         yaml << "  " << service.to_json << ":\n"
         # !override replaces the bridge's logging block instead of merging into it,

@@ -310,8 +310,11 @@ module App
     # there's nothing to override. Returns true when it changed.
     def write_override : Bool
       content = begin
-        ComposeOverride.content(manifest!.service, id, ComposeOverride.driver,
-          ComposeOverride.parse_options(ENV["BRIDGE_LOG_OPTIONS"]?))
+        manifest = manifest!
+        compose_path = File.join(directory, manifest.compose)
+        sets_logging = !File.exists?(compose_path) || ComposeOverride.sets_logging?(File.read(compose_path), manifest.service)
+        ComposeOverride.content(manifest.service, id, ComposeOverride.driver,
+          ComposeOverride.parse_options(ENV["BRIDGE_LOG_OPTIONS"]?), bridge_sets_logging: sets_logging)
       rescue error : ArgumentError
         Log.error { "#{id}: #{error.message}, leaving its logging settings alone" }
         nil

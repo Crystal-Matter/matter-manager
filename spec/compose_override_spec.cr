@@ -32,5 +32,25 @@ module App
       given = YAML.parse(ComposeOverride.content("tuya-matter", "tuya-matter", "local", {"max-size" => "1m"}).to_s)
       given["services"]["tuya-matter"]["logging"]["options"].as_h.size.should eq 1
     end
+
+    it "caps a bridge that leaves logging to Docker, and leaves one that sets it alone" do
+      ComposeOverride.sets_logging?("services:\n  tuya:\n    image: x\n", "tuya").should be_false
+      ComposeOverride.sets_logging?("services:\n  tuya:\n    logging:\n      driver: local\n", "tuya").should be_true
+      # nothing to go on, so the manager doesn't override
+      ComposeOverride.sets_logging?("services:\n  other:\n    image: x\n", "tuya").should be_true
+      ComposeOverride.sets_logging?("services: [", "tuya").should be_true
+
+      ComposeOverride.content("tuya", "tuya", nil, {} of String => String, bridge_sets_logging: true).should be_nil
+      capped = YAML.parse(ComposeOverride.content("tuya", "tuya", nil, {"max-size" => "9m"}, bridge_sets_logging: false).to_s)
+      logging = capped["services"]["tuya"]["logging"]
+      logging["driver"].should eq "local"
+      # BRIDGE_LOG_OPTIONS only applies with BRIDGE_LOG_DRIVER
+      logging["options"]["max-size"].should eq "2500k"
+      logging["options"]["max-file"].should eq "2"
+
+      # BRIDGE_LOG_DRIVER wins either way
+      journald = YAML.parse(ComposeOverride.content("tuya", "tuya", "journald", {} of String => String, bridge_sets_logging: true).to_s)
+      journald["services"]["tuya"]["logging"]["driver"].should eq "journald"
+    end
   end
 end
