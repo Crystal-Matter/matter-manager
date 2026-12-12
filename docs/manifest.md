@@ -26,7 +26,7 @@ env:                              # optional: settings passed as environment var
 storage: matter-data              # a directory the bridge keeps its Matter state in, created before the first start
 matter:
   port_env: MATTER_PORT           # the variable the compose file reads the Matter UDP port from
-  default_port: 5541              # the port the manager prefers, the next free one is used if it's taken
+  default_port: 5540              # the port the manager prefers, the next free one is used if it's taken
 ```
 
 ## What the manager does with it
