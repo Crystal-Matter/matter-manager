@@ -99,7 +99,7 @@
             <h2>Configuration</h2>
             <p class="meta">{doc.file}</p>
           </div>
-          {#if doc.schema && doc.yaml !== null}
+          {#if doc.schema && doc.yaml != null}
             <div class="segments" role="tablist">
               <button role="tab" aria-selected={view === "form"} class:selected={view === "form"} onclick={() => switchView("form")}>Form</button>
               <button role="tab" aria-selected={view === "yaml"} class:selected={view === "yaml"} onclick={() => switchView("yaml")}>YAML</button>
@@ -109,7 +109,7 @@
 
         {#if view === "form" && doc.schema}
           <SchemaField schema={doc.schema} name="configuration" bind:value={values} {disabled} />
-        {:else if doc.yaml !== null}
+        {:else if doc.yaml != null}
           <textarea rows="20" bind:value={yaml} spellcheck="false" {disabled} aria-label="Configuration YAML"></textarea>
           <p class="hint">Comments are kept when you save from this view</p>
         {:else}
@@ -124,7 +124,7 @@
           <h2>Environment</h2>
           {#each doc.env_settings as setting (setting.name)}
             <label class="field">
-              <span class="mono">{setting.name}{#if setting.required}<span class="muted"> · required</span>{/if}</span>
+              <span class="mono">{setting.name}{#if setting.required}<span class="muted">{" · required"}</span>{/if}</span>
               <input
                 type={setting.secret ? "password" : "text"}
                 bind:value={env[setting.name]}

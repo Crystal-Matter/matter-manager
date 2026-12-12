@@ -27,7 +27,7 @@
   <dl class="facts">
     <div>
       <dt>State</dt>
-      <dd>{bridgeSummary(bridge)}{#if uptime}<span class="muted"> · {uptime}</span>{/if}</dd>
+      <dd>{bridgeSummary(bridge)}{#if uptime}<span class="muted">{` · ${uptime}`}</span>{/if}</dd>
     </div>
     <div>
       <dt>Devices</dt>

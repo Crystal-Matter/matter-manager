@@ -44,14 +44,14 @@
   );
 
   const span = $derived.by(() => {
-    if (room === null || target === null) return null;
+    if (room == null || target == null) return null;
     const a = angle(room);
     const b = angle(target);
     return Math.abs(a - b) < 0.5 ? null : arc(Math.min(a, b), Math.max(a, b), R + 6);
   });
 
-  const roomPoint = $derived(room === null ? null : point(angle(room), R - 14));
-  const targetPoint = $derived(target === null ? null : point(angle(target), R + 6));
+  const roomPoint = $derived(room == null ? null : point(angle(room), R - 14));
+  const targetPoint = $derived(target == null ? null : point(angle(target), R + 6));
 </script>
 
 <svg class="dial" viewBox="0 0 144 144" role="img" aria-label="Room {room ?? 'unknown'}°, set to {target ?? 'nothing'}°">

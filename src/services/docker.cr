@@ -10,7 +10,9 @@ module App
   class Docker
     Log = App::Log.for("docker")
 
-    API = "/v1.41"
+    # The newest API version the manager is written against. Older daemons are
+    # spoken to in their own version, newer ones in this one.
+    API_VERSION = "1.47"
 
     class Error < Exception
       getter status : Int32
@@ -101,9 +103,25 @@ module App
     end
 
     def available? : Bool
-      request("GET", "/_ping").success?
+      with_client { |client, _socket| client.get("/_ping", headers: headers).success? }
     rescue
       false
+    end
+
+    @api : String? = nil
+
+    # The versioned path prefix, negotiated once from the daemon's /_ping
+    private def api : String
+      @api ||= begin
+        offered = with_client { |client, _socket| client.get("/_ping", headers: headers).headers["API-Version"]? }
+        version = offered && Docker.older?(offered, API_VERSION) ? offered : API_VERSION
+        "/v#{version}"
+      end
+    end
+
+    def self.older?(version : String, than : String) : Bool
+      parts = ->(text : String) { text.split('.').map { |part| part.to_i? || 0 } }
+      (parts.call(version) <=> parts.call(than)) < 0
     end
 
     # containers created by a compose project, running or not
@@ -157,7 +175,7 @@ module App
         if cancel
           spawn { cancel.receive?; socket.close unless socket.closed? }
         end
-        client.get("#{API}/containers/#{id}/logs?#{query}", headers: headers) do |response|
+        client.get("#{api}/containers/#{id}/logs?#{query}", headers: headers) do |response|
           unless response.success?
             raise Error.new("logs failed: #{response.body_io.gets_to_end}", response.status_code)
           end
@@ -174,7 +192,7 @@ module App
     def stream_events(&block : JSON::Any ->) : Nil
       filters = {"type" => ["container"]}.to_json
       with_client(read_timeout: nil) do |client, _socket|
-        client.get("#{API}/events?filters=#{URI.encode_www_form(filters)}", headers: headers) do |response|
+        client.get("#{api}/events?filters=#{URI.encode_www_form(filters)}", headers: headers) do |response|
           raise Error.new("events failed", response.status_code) unless response.success?
           response.body_io.each_line do |line|
             next if line.blank?
@@ -224,7 +242,7 @@ module App
     end
 
     private def request(method : String, path : String, body : String? = nil) : HTTP::Client::Response
-      with_client { |client, _socket| client.exec(method, "#{API}#{path}", headers: headers, body: body) }
+      with_client { |client, _socket| client.exec(method, "#{api}#{path}", headers: headers, body: body) }
     end
 
     private def with_client(read_timeout : Time::Span? = 60.seconds, &)

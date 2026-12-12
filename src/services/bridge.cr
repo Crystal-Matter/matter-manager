@@ -127,6 +127,7 @@ module App
     @last_status : String? = nil
     # pairing codes the manager tried, so a failing code isn't retried every poll
     @tried_codes = {} of String => Time
+    @commissioned_at : Time? = nil
 
     def initialize(@record : BridgeRecord, @manager : BridgeManager)
       @link = @manager.matter.link(@record.node_id.to_u64, peer)
@@ -231,6 +232,8 @@ module App
           publish
           begin
             block.call
+            # report the container as it is now, not as it was before the operation
+            refresh_container rescue nil
             done.send(nil)
           rescue error
             Log.warn(exception: error) { "#{id}: #{name} failed" }
@@ -313,6 +316,7 @@ module App
       @manager.matter.commission(@record.node_id.to_u64, code, peer)
       BridgeRecord.mark_commissioned(id, true)
       self.record = BridgeRecord.find?(id) || @record
+      @commissioned_at = Time.utc
       @matter_error = nil
       refresh_matter
       open_pairing_window if open_window
@@ -321,7 +325,14 @@ module App
     end
 
     def open_pairing_window : Pairing
-      window = @link.open_pairing_window(PAIRING_WINDOW)
+      # a bridge has one window at a time, a new one replaces any that's open
+      window = begin
+        @link.open_pairing_window(PAIRING_WINDOW)
+      rescue error : Matter::Error
+        Log.debug { "#{id}: replacing the open pairing window (#{error.message})" }
+        @link.close_pairing_window
+        @link.open_pairing_window(PAIRING_WINDOW)
+      end
       snapshot = @snapshot
       vendor = snapshot.try(&.vendor_id).try(&.to_u16) || 0xFFF1_u16
       product = snapshot.try(&.product_id).try(&.to_u16) || 0x8000_u16
@@ -330,6 +341,8 @@ module App
       svg = QRCode.new(payload, level: :m).as_svg
       pairing = Pairing.new(window.manual_pairing_code, payload, svg, Time.utc + PAIRING_WINDOW.seconds)
       @pairing = pairing
+      # the snapshot from before the window opened would close it again on the next poll
+      refresh_matter
       Log.info { "#{id}: pairing window open until #{pairing.expires_at}" }
       wake
       publish
@@ -442,7 +455,6 @@ module App
       end
       @tried_codes[code] = Time.utc
       Log.info { "#{id}: commissioning with the pairing code from its output" }
-      BridgeRecord.mark_commissioned(id, false) if @record.commissioned?
       commission(code)
     rescue error : Matter::Error | IO::Error | Socket::Error
       @matter_error = "Couldn't commission the bridge: #{error.message}"
@@ -450,7 +462,9 @@ module App
 
     def pairing_code_from_logs : String?
       container = @container || return
-      lines = @manager.docker.logs(container.id, tail: 400, since: container.started_time.try(&.-(1.second)), tty: container.tty?)
+      # a code printed before the manager last commissioned the bridge is used up
+      since = [container.started_time.try(&.-(1.second)), @commissioned_at].compact.max?
+      lines = @manager.docker.logs(container.id, tail: 400, since: since, tty: container.tty?)
       lines.reverse_each do |line|
         if match = PAIRING_CODE_LINE.match(line.text)
           return match[1].delete('-')

@@ -45,8 +45,8 @@
 
   // nested objects and lists start empty so their fields can bind to them
   $effect.pre(() => {
-    if (type === "object" && (value === undefined || value === null)) value = {};
-    if (type === "array" && (value === undefined || value === null)) value = [];
+    if (type === "object" && (value === undefined || value == null)) value = {};
+    if (type === "array" && (value === undefined || value == null)) value = [];
   });
 
   $effect(() => {
@@ -116,9 +116,9 @@
   </label>
 {:else}
   <label class="field">
-    <span>{label}{#if required}<span class="muted"> · required</span>{/if}</span>
+    <span>{label}{#if required}<span class="muted">{" · required"}</span>{/if}</span>
     {#if schema.enum}
-      <select value={value ?? schema.default ?? ""} {disabled} onchange={(event) => setText(event.currentTarget.value)}>
+      <select value={value ?? (required ? (schema.default ?? "") : "")} {disabled} onchange={(event) => setText(event.currentTarget.value)}>
         {#if !required}<option value="">Default{schema.default !== undefined ? ` (${schema.default})` : ""}</option>{/if}
         {#each schema.enum as option (option)}
           <option value={option}>{option}</option>

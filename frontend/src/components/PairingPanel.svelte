@@ -245,9 +245,8 @@
   }
 
   .admins li {
-    display: flex;
-    justify-content: space-between;
-    gap: 12px;
+    display: grid;
+    gap: 2px;
   }
 
   .inline {

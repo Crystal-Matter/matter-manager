@@ -19,12 +19,13 @@ module App
       end
     end
 
-    def self.run(program : String, args : Array(String), chdir : String? = nil, env : Hash(String, String)? = nil) : Result
+    def self.run(program : String, args : Array(String), chdir : String? = nil, env : Hash(String, String)? = nil,
+                 clear_env : Bool = false) : Result
       command = ([program] + args).join(' ')
       Log.debug { "running #{command}#{chdir ? " in #{chdir}" : ""}" }
       output = IO::Memory.new
       begin
-        status = Process.run(program, args, chdir: chdir, env: env, output: output, error: output, input: Process::Redirect::Close)
+        status = Process.run(program, args, chdir: chdir, env: env, clear_env: clear_env, output: output, error: output, input: Process::Redirect::Close)
         Result.new(command, status.success?, output.to_s)
       rescue error : File::NotFoundError | IO::Error
         Result.new(command, false, error.message || "couldn't run #{program}")
@@ -36,9 +37,16 @@ module App
       run(GIT_BIN, args, chdir, {"GIT_TERMINAL_PROMPT" => "0", "GIT_ASKPASS" => "true"})
     end
 
-    # docker compose for a bridge checkout, using its `.env`
+    # what docker compose needs from the manager's environment
+    COMPOSE_ENV = {"PATH", "HOME", "DOCKER_HOST", "DOCKER_CONFIG", "DOCKER_CONTEXT", "DOCKER_CERT_PATH", "DOCKER_TLS_VERIFY", "TZ"}
+
+    # docker compose for a bridge checkout, using its `.env`. The manager's own
+    # environment would override `.env` (its LOG_LEVEL, say), so only what compose
+    # itself needs is passed on.
     def self.compose(directory : String, compose_file : String, args : Array(String)) : Result
-      run(DOCKER_BIN, ["compose", "--project-directory", directory, "-f", File.join(directory, compose_file)] + args, directory)
+      env = COMPOSE_ENV.each_with_object({} of String => String) { |name, vars| ENV[name]?.try { |value| vars[name] = value } }
+      run(DOCKER_BIN, ["compose", "--project-directory", directory, "-f", File.join(directory, compose_file)] + args,
+        directory, env, clear_env: true)
     end
   end
 end

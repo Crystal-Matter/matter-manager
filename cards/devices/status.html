@@ -72,7 +72,7 @@
       }
     };
     const text = (value) => String(value ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-    const degrees = (value) => value === null || value === undefined ? "–" : `${value.toFixed(1)}°`;
+    const degrees = (value) => value == null || value === undefined ? "–" : `${value.toFixed(1)}°`;
     const MODES = { off: "Off", auto: "Auto", cool: "Cool", heat: "Heat", dry: "Dry", fan_only: "Fan", low: "Low", medium: "Medium", high: "High", on: "On", smart: "Smart" };
     const mode = (value) => value ? (MODES[value] || value) : "–";
     const ROCK = { 0: "Off", 1: "Left/right", 2: "Up/down", 3: "Both", 4: "Round" };
@@ -82,14 +82,14 @@
       const t = device.thermostat;
       const setpoint = t ? (t.system_mode === "heat" ? t.heating_setpoint : (t.cooling_setpoint ?? t.heating_setpoint)) : null;
       const facts = [];
-      if (device.on_off !== null) facts.push(["Power", device.on_off ? "On" : "Off"]);
+      if (device.on_off != null) facts.push(["Power", device.on_off ? "On" : "Off"]);
       if (t) facts.push(["Mode", mode(t.system_mode)]);
       if (device.fan) {
-        facts.push(["Fan", `${mode(device.fan.mode)}${device.fan.percent !== null ? ` · ${device.fan.percent}%` : ""}`]);
+        facts.push(["Fan", `${mode(device.fan.mode)}${device.fan.percent != null ? ` · ${device.fan.percent}%` : ""}`]);
         if (device.fan.rock_support) facts.push(["Swing", ROCK[device.fan.rock_setting ?? 0] || String(device.fan.rock_setting)]);
       }
       if (device.level?.current != null) facts.push(["Level", String(device.level.current)]);
-      if (device.humidity !== null) facts.push(["Humidity", `${device.humidity.toFixed(0)}%`]);
+      if (device.humidity != null) facts.push(["Humidity", `${device.humidity.toFixed(0)}%`]);
       return `
         <article class="device ${offline ? "offline" : ""}">
           <div>
@@ -99,10 +99,10 @@
           ${offline ? `<p class="problem">The bridge can't reach this device</p>` : ""}
           ${t ? `<div class="readings">
             <div class="reading"><span class="label">Room</span><span class="value">${degrees(t.local_temperature)}</span></div>
-            ${t.outdoor_temperature !== null ? `<div class="reading"><span class="label">Outside</span><span class="value">${degrees(t.outdoor_temperature)}</span></div>` : ""}
+            ${t.outdoor_temperature != null ? `<div class="reading"><span class="label">Outside</span><span class="value">${degrees(t.outdoor_temperature)}</span></div>` : ""}
             <div class="reading"><span class="label">Set to</span><span class="value target">${degrees(setpoint)}</span></div>
           </div>` : ""}
-          ${device.temperature !== null ? `<div class="readings"><div class="reading"><span class="label">Temperature</span><span class="value">${degrees(device.temperature)}</span></div></div>` : ""}
+          ${device.temperature != null ? `<div class="readings"><div class="reading"><span class="label">Temperature</span><span class="value">${degrees(device.temperature)}</span></div></div>` : ""}
           ${facts.length ? `<dl>${facts.map(([name, value]) => `<dt>${text(name)}</dt><dd>${text(value)}</dd>`).join("")}</dl>` : ""}
         </article>`;
     };

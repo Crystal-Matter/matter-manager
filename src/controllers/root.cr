@@ -4,10 +4,11 @@ class App::Root < App::Base
   base "/"
 
   # the single page app
-  @[AC::Route::GET("/", content_type: "text/html")]
-  def index : String
+  @[AC::Route::GET("/")]
+  def index : Nil
     path = File.join(STATIC_FILE_PATH, "index.html")
-    File.exists?(path) ? File.read(path) : "<!DOCTYPE html><title>#{NAME}</title><p>The web app hasn't been built, run <code>npm run build</code> in frontend/.</p>"
+    page = File.exists?(path) ? File.read(path) : "<!DOCTYPE html><title>#{NAME}</title><p>The web app hasn't been built, run <code>npm run build</code> in frontend/.</p>"
+    render html: page
   end
 
   struct Health

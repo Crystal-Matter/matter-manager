@@ -11,13 +11,14 @@ class App::Guide < App::Authenticated
   # matter-bridge.yml manifest, configuration schema, Matter device patterns,
   # Docker image, CI and how to test and install it with this server
   @[AC::MCP(resource: "guide://{name}", mime_type: "text/markdown", root: true)]
-  @[AC::Route::GET("/:name", content_type: "text/markdown")]
+  @[AC::Route::GET("/:name")]
   def show(
     @[AC::Param::Info(description: "the guide: bridge-development or manifest", example: "bridge-development")]
     name : String,
-  ) : String
+  ) : Nil
     file = GUIDES[name]? || raise BridgeManager::NotFound.new("there's no #{name} guide, try #{GUIDES.keys.join(" or ")}")
-    App::Guide.read(file)
+    response.content_type = "text/markdown; charset=utf-8"
+    render text: App::Guide.read(file)
   end
 
   def self.read(file : String) : String

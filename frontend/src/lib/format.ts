@@ -49,7 +49,7 @@ export function shortRepository(url: string): string {
 }
 
 export function temperature(value: number | null | undefined): string {
-  return value === null || value === undefined ? "–" : `${value.toFixed(1)}°`;
+  return value == null || value === undefined ? "–" : `${value.toFixed(1)}°`;
 }
 
 export const MODE_NAMES: Record<string, string> = {

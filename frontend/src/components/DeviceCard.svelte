@@ -38,7 +38,7 @@
   }
 
   function nudge(step: number) {
-    if (!thermostat || setpoint === null) return;
+    if (!thermostat || setpoint == null) return;
     const min = thermostat.min_setpoint ?? 10;
     const max = thermostat.max_setpoint ?? 32;
     const target = Math.min(max, Math.max(min, Math.round((setpoint + step) * 2) / 2));
@@ -61,7 +61,7 @@
       <h2>{device.name}</h2>
       <p class="meta">{device.types.join(" · ") || "Device"} · ep {device.endpoint}</p>
     </div>
-    {#if device.on_off !== null}
+    {#if device.on_off != null}
       <button
         class="power"
         class:on={device.on_off}
@@ -93,7 +93,7 @@
           <span class="label">Room</span>
           <span class="value num">{temperature(thermostat.local_temperature)}</span>
         </div>
-        {#if thermostat.outdoor_temperature !== null}
+        {#if thermostat.outdoor_temperature != null}
           <div>
             <span class="label">Outside</span>
             <span class="value num">{temperature(thermostat.outdoor_temperature)}</span>
@@ -102,11 +102,11 @@
         <div>
           <span class="label">Set to</span>
           <div class="stepper">
-            <button class="icon small" aria-label="Lower set point" disabled={disabled || setpoint === null} onclick={() => nudge(-0.5)}>
+            <button class="icon small" aria-label="Lower set point" disabled={disabled || setpoint == null} onclick={() => nudge(-0.5)}>
               <Minus size={16} strokeWidth={1.5} />
             </button>
             <span class="value num">{temperature(setpoint)}</span>
-            <button class="icon small" aria-label="Raise set point" disabled={disabled || setpoint === null} onclick={() => nudge(0.5)}>
+            <button class="icon small" aria-label="Raise set point" disabled={disabled || setpoint == null} onclick={() => nudge(0.5)}>
               <Plus size={16} strokeWidth={1.5} />
             </button>
           </div>
@@ -145,7 +145,7 @@
         {/each}
       </div>
     </div>
-    {#if fan.percent !== null}
+    {#if fan.percent != null}
       <div class="row">
         <span class="label">Speed</span>
         <input
@@ -185,17 +185,17 @@
         type="range"
         min="0"
         max="100"
-        value={device.level.current === null ? 0 : Math.round(((device.level.current - device.level.min) * 100) / Math.max(1, device.level.max - device.level.min))}
+        value={device.level.current == null ? 0 : Math.round(((device.level.current - device.level.min) * 100) / Math.max(1, device.level.max - device.level.min))}
         {disabled}
         onchange={(event) => send("level", Number((event.currentTarget as HTMLInputElement).value))}
       />
     </div>
   {/if}
 
-  {#if device.temperature !== null || device.humidity !== null}
+  {#if device.temperature != null || device.humidity != null}
     <div class="sensors">
-      {#if device.temperature !== null}<span><span class="label">Temperature</span> <span class="num">{temperature(device.temperature)}</span></span>{/if}
-      {#if device.humidity !== null}<span><span class="label">Humidity</span> <span class="num">{device.humidity.toFixed(0)}%</span></span>{/if}
+      {#if device.temperature != null}<span><span class="label">Temperature</span> <span class="num">{temperature(device.temperature)}</span></span>{/if}
+      {#if device.humidity != null}<span><span class="label">Humidity</span> <span class="num">{device.humidity.toFixed(0)}%</span></span>{/if}
     </div>
   {/if}
 
