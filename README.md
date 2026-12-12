@@ -44,7 +44,13 @@ Open `http://<server>:8540`. The first person to sign in becomes the admin. Ever
 
 ### Sign in providers
 
-Each provider redirects back to `<PUBLIC_URL>/auth/<provider>/callback`. GitHub accepts a plain `http://192.168.x.x:8540` address. Google and Microsoft only accept `localhost` or an `https` address, so for them put the manager behind a reverse proxy with a hostname, or sign in with GitHub.
+Each provider redirects back to `<PUBLIC_URL>/auth/<provider>/callback`. The providers never connect to that address themselves, only your browser does, so the manager doesn't need to be reachable from the internet.
+
+- **GitHub** accepts a plain `http://192.168.x.x:8540` address. It's the simplest to set up.
+- **Microsoft** needs `https`, but any hostname works, including `https://matter.local`.
+- **Google** needs `https` and a hostname under a public domain. It refuses IP addresses and `.local` names, and a public CNAME to a `.local` name won't resolve in browsers. Use a subdomain of a domain you own, like `matter.home.example.com`. Point it at the server's LAN address with a public A record, or with a DNS override on your router. Some routers drop DNS answers that contain private addresses; if the name doesn't resolve at home, allow the domain in the router's DNS rebinding setting.
+
+For `https`, put a reverse proxy such as Caddy or Traefik in front of the manager. Get a certificate with Let's Encrypt's DNS-01 challenge, which works for a server only reachable on your network. Then set `PUBLIC_URL` to the `https` address, which also makes session cookies secure.
 
 The manager is meant for a home network. Anyone who can reach it and sign in can see your bridges' status, and admins control Docker on the server.
 
