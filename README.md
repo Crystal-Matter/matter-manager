@@ -21,23 +21,7 @@ Runs [Crystal-Matter](https://github.com/Crystal-Matter) bridges on a home serve
 - **A home hub for Apple Home.** Apple Home only adds Matter accessories when the home has a HomePod or Apple TV set up as its home hub.
 - **An account on the server** to sign in to the manager with, the one you log in to it with.
 
-### 1. Install Docker
-
-Docker's install script sets up Docker Engine and the compose plugin from Docker's own repository. The `docker.io` packages in Debian and older Ubuntu releases are too old for the manager.
-
-```sh
-sudo apt update && sudo apt install -y curl
-curl -fsSL https://get.docker.com | sudo sh
-sudo usermod -aG docker "$USER"
-```
-
-Log out and back in so the `docker` group applies, then check the compose version is 2.24.4 or newer:
-
-```sh
-docker compose version
-```
-
-### 2. Check the network
+### 1. Check the network
 
 The server needs an IPv6 link-local address, starting `fe80::`, on its network interface:
 
@@ -53,7 +37,7 @@ sudo ufw allow 5353/udp
 sudo ufw allow 5540:5560/udp
 ```
 
-### 3. Start the manager
+### 2. Install
 
 Run the install script as your own user, not root. The manager and its bridges run as the user who installs them.
 
@@ -62,11 +46,11 @@ curl -fsSLO https://raw.githubusercontent.com/Crystal-Matter/matter-manager/main
 sh install.sh
 ```
 
-The script:
+`sudo` asks for your password when the script needs it. The script:
 
-1. Checks that Docker works without `sudo` and that compose is new enough.
+1. Installs Docker Engine and the compose plugin from Docker's own repository if they're missing, and adds you to the `docker` group. The `docker.io` packages in Debian and older Ubuntu releases are too old, the script says so if it finds them.
 2. Downloads `docker-compose.yml` to `~/matter-manager`.
-3. Creates `/opt/matter-manager` for bridges and the manager's state. `sudo` asks for your password for this.
+3. Creates `/opt/matter-manager` for bridges and the manager's state.
 4. Writes `~/matter-manager/.env` with your user, the `docker` and `shadow` groups, and your time zone.
 5. Starts the manager and waits until it answers, then prints its address.
 
@@ -76,6 +60,9 @@ Set `INSTALL_DIR` or `MANAGER_HOME` to use other directories, like `MANAGER_HOME
 <summary>Doing it by hand</summary>
 
 ```sh
+curl -fsSL https://get.docker.com | sudo sh
+sudo usermod -aG docker "$USER"
+# log out and back in so the docker group applies
 mkdir ~/matter-manager && cd ~/matter-manager
 curl -O https://raw.githubusercontent.com/Crystal-Matter/matter-manager/main/docker-compose.yml
 sudo mkdir -p /opt/matter-manager && sudo chown "$(id -u):$(id -g)" /opt/matter-manager
@@ -94,7 +81,7 @@ docker compose up -d
 
 See [Configuration](#configuration) for the other settings `.env` can hold.
 
-### 4. Sign in and add a bridge
+### 3. Sign in and add a bridge
 
 1. Open `http://<server>:8540` and sign in with your username and password on the server. The first person to sign in becomes the admin. Everyone after that can only view until an admin changes their role under People.
 2. Choose **Add a bridge** and enter its repository, like `Crystal-Matter/daikin_ac-matter`.
@@ -111,6 +98,50 @@ sh install.sh
 ```
 
 It downloads the latest compose file, keeping the previous one as `docker-compose.yml.previous` if it changed, and pulls the latest image. It keeps your settings in `.env` and only adds ones that are missing. Bridges keep running while the manager restarts.
+
+## Backups and moving to a new server
+
+`backup.sh` saves everything needed to bring the manager back on another server, in one file:
+
+- `docker-compose.yml` and `.env`, including sign in provider secrets
+- the manager's database: people, roles, API tokens, bridges and settings
+- the manager's Matter fabric, so it stays paired with every bridge
+- each bridge's checkout, configuration and Matter state, so home controllers stay paired with it
+
+Images aren't included, the new server downloads them. The backup holds device keys and other secrets, so keep it somewhere private.
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/Crystal-Matter/matter-manager/main/scripts/backup.sh
+sh backup.sh
+```
+
+The manager and its bridges stop for the few seconds the backup takes, so its files are consistent, then start again. Give a file name to choose where it goes, like `sh backup.sh /mnt/usb/matter.tar.gz`. For a nightly backup, add a line to `crontab -e`:
+
+```
+30 3 * * * sh ~/backup.sh ~/backups/matter-$(date +\%a).tar.gz
+```
+
+This keeps a week of backups, one for each weekday. backup.sh replaces last week's file only once the new backup is complete, so a failed backup never loses the previous one.
+
+### Moving to a new server
+
+1. On the old server, back up and leave everything stopped, so two servers never answer for the same bridges:
+
+   ```sh
+   sh backup.sh --stop matter-backup.tar.gz
+   ```
+
+2. Copy `matter-backup.tar.gz` to the new server, like `scp matter-backup.tar.gz newserver:`.
+3. On the new server, download the install script and restore:
+
+   ```sh
+   curl -fsSLO https://raw.githubusercontent.com/Crystal-Matter/matter-manager/main/scripts/install.sh
+   sh install.sh --restore matter-backup.tar.gz
+   ```
+
+   It installs Docker if needed, restores the files and starts the manager and the bridges that were running. The settings that belong to the server, your user and its groups, are updated for the new one.
+
+Home controllers find the bridges at the new server's address by themselves, nothing needs pairing again. On the old server, the manager and bridges stay stopped, even after a restart, so it can go back into service by running `cd ~/matter-manager && docker compose up -d` and starting the bridges in the manager.
 
 ## Configuration
 
