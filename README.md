@@ -12,22 +12,87 @@ Runs [Crystal-Matter](https://github.com/Crystal-Matter) bridges on a home serve
 - **Control devices** through standard Matter clusters: on/off, level, thermostat and fan.
 - **MCP.** An AI agent can build, install and test new bridges through the manager's MCP server at `/mcp`. The server's instructions and the [bridge development guide](docs/bridge-development.md) explain how a bridge is structured.
 
-## Running it
+## Install on Debian or Ubuntu
 
-On the server, in an empty directory:
+### What you need
+
+- **A 64-bit server** running Debian 12 or newer, Ubuntu 22.04 or newer, or 64-bit Raspberry Pi OS. Images are published for amd64 and arm64, so 32-bit Raspberry Pi OS won't run them. A Raspberry Pi 4 or 5 is plenty.
+- **The same network as your home controllers.** Matter finds devices with multicast DNS and talks over IPv6, so the server needs to be on the same LAN, and on the same Wi-Fi network if it's wireless, with IPv6 turned on. Most home routers do both by default.
+- **A home hub for Apple Home.** Apple Home only adds Matter accessories when the home has a HomePod or Apple TV set up as its home hub.
+- **An account on the server** to sign in to the manager with, the one you log in to it with.
+
+### 1. Install Docker
+
+Docker's install script sets up Docker Engine and the compose plugin from Docker's own repository. The `docker.io` packages in Debian and older Ubuntu releases are too old for the manager.
 
 ```sh
+sudo apt update && sudo apt install -y curl
+curl -fsSL https://get.docker.com | sudo sh
+sudo usermod -aG docker "$USER"
+```
+
+Log out and back in so the `docker` group applies, then check the compose version is 2.24.4 or newer:
+
+```sh
+docker compose version
+```
+
+### 2. Check the network
+
+The server needs an IPv6 link-local address, starting `fe80::`, on its network interface:
+
+```sh
+ip -6 addr show scope link
+```
+
+If the server runs a firewall, open the web UI, multicast DNS and the Matter ports. Bridges get UDP ports from 5540 upward, one each. With ufw:
+
+```sh
+sudo ufw allow 8540/tcp
+sudo ufw allow 5353/udp
+sudo ufw allow 5540:5560/udp
+```
+
+### 3. Start the manager
+
+```sh
+mkdir ~/matter-manager && cd ~/matter-manager
 curl -O https://raw.githubusercontent.com/Crystal-Matter/matter-manager/main/docker-compose.yml
-sudo mkdir -p /opt/matter-manager && sudo chown 1000:1000 /opt/matter-manager
+sudo mkdir -p /opt/matter-manager && sudo chown "$(id -u):$(id -g)" /opt/matter-manager
 cat > .env <<ENV
 MANAGER_HOME=/opt/matter-manager
+MATTER_UID=$(id -u)
+MATTER_GID=$(id -g)
 DOCKER_GID=$(getent group docker | cut -d: -f3)
 SHADOW_GID=$(getent group shadow | cut -d: -f3)
+TZ=$(timedatectl show -p Timezone --value)
 ENV
 docker compose up -d
 ```
 
-Open `http://<server>:8540` and sign in with your username and password on the server. The first person to sign in becomes the admin. Everyone after that can only view until an admin changes their role under People.
+The `.env` file records which user the manager runs as, the groups that let it use Docker and check passwords, and your time zone for scheduled updates. See [Configuration](#configuration) for everything else it can hold.
+
+### 4. Sign in and add a bridge
+
+1. Open `http://<server>:8540` and sign in with your username and password on the server. The first person to sign in becomes the admin. Everyone after that can only view until an admin changes their role under People.
+2. Choose **Add a bridge** and enter its repository, like `Crystal-Matter/daikin_ac-matter`.
+3. Fill in its settings, then **Start** it. The manager pairs with the bridge by itself.
+4. Open **Pairing**, then scan the QR code in the Home app: **+**, **Add Accessory**.
+
+### Upgrading the manager
+
+The manager updates bridges, but not itself:
+
+```sh
+cd ~/matter-manager
+docker compose pull && docker compose up -d
+```
+
+To pick up changes to the compose file, download it again first. Bridges keep running while the manager restarts.
+
+## Configuration
+
+Settings go in `.env` next to `docker-compose.yml`. Run `docker compose up -d` after changing them.
 
 | Variable | Purpose | Default |
 | --- | --- | --- |
