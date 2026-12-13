@@ -12,6 +12,8 @@ Runs [Crystal-Matter](https://github.com/Crystal-Matter) bridges on a home serve
 - **Control devices** through standard Matter clusters: on/off, level, thermostat and fan.
 - **MCP.** An AI agent can build, install and test new bridges through the manager's MCP server at `/mcp`. The server's instructions and the [bridge development guide](docs/bridge-development.md) explain how a bridge is structured.
 
+<img width="1115" height="581" alt="screenshot" src="https://github.com/user-attachments/assets/0aca0ced-24f6-4570-92e7-21cd50ee3215" />
+
 ## Install on Debian or Ubuntu
 
 ### What you need
