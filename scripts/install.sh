@@ -3,7 +3,8 @@
 #
 #   curl -fsSLO https://raw.githubusercontent.com/Crystal-Matter/matter-manager/main/scripts/install.sh
 #   sh install.sh                         # install, or upgrade an installed manager
-#   sh install.sh --restore backup.tar.gz # set up this server from a backup.sh backup
+#   sh install.sh --restore backup.zip    # set up this server from a backup, a .zip
+#                                         # from the manager or a .tar.gz from backup.sh
 #
 # Run it as the user who'll look after the manager, not root: the manager and its
 # bridges run as that user. It installs Docker when it's missing. Running it again
@@ -138,11 +139,21 @@ timezone=$(timedatectl show -p Timezone --value 2>/dev/null || true)
 
 running=""
 if [ -n "$restore" ]; then
-  unpacked=$(mktemp -d)
+  # on disk rather than in /tmp, which can be small
+  unpacked=$(mktemp -d "${TMPDIR:-/var/tmp}/matter-restore.XXXXXX")
   trap 'rm -rf "$unpacked"' EXIT
-  tar -xzf "$restore" -C "$unpacked" matter-backup/backup-info matter-backup/install 2>/dev/null ||
-    fail "$restore isn't a matter-manager backup"
+  if [ "$(head -c 2 "$restore")" = PK ]; then
+    if ! command -v unzip >/dev/null 2>&1; then
+      debian_like || fail "unzip is missing, install it and run this again"
+      say "Installing unzip, sudo may ask for your password"
+      sudo apt-get install -y -qq unzip >/dev/null
+    fi
+    unzip -q "$restore" -d "$unpacked" || fail "couldn't unpack $restore"
+  else
+    tar -xzf "$restore" -C "$unpacked" 2>/dev/null || fail "$restore isn't a matter-manager backup"
+  fi
   info="$unpacked/matter-backup/backup-info"
+  [ -f "$info" ] || fail "$restore isn't a matter-manager backup"
   value() { sed -n "s/^$1=//p" "$info"; }
   [ "$(value format)" = 1 ] || fail "$restore was made by a newer backup.sh, use the newest install.sh"
   [ -n "$MANAGER_HOME_GIVEN" ] || MANAGER_HOME=$(value manager_home)
@@ -167,9 +178,11 @@ fi
 mkdir -p "$INSTALL_DIR"
 cd "$INSTALL_DIR"
 
-if [ -n "$restore" ]; then
-  cp "$unpacked/matter-backup/install/docker-compose.yml" docker-compose.yml
+if [ -n "$restore" ] && [ -f "$unpacked/matter-backup/install/.env" ]; then
   cp "$unpacked/matter-backup/install/.env" .env
+fi
+if [ -n "$restore" ] && [ -f "$unpacked/matter-backup/install/docker-compose.yml" ]; then
+  cp "$unpacked/matter-backup/install/docker-compose.yml" docker-compose.yml
 else
   say "Downloading docker-compose.yml to $INSTALL_DIR"
   curl -fsSL "$COMPOSE_URL" -o docker-compose.yml.new || fail "couldn't download $COMPOSE_URL"
@@ -182,7 +195,7 @@ fi
 
 if [ -n "$restore" ]; then
   say "Restoring bridges and the manager's state to $MANAGER_HOME"
-  tar -xzf "$restore" -C "$MANAGER_HOME" --strip-components=2 matter-backup/home
+  cp -a "$unpacked/matter-backup/home/." "$MANAGER_HOME/"
 fi
 
 # adds a setting to .env unless it's already there, so changes made by hand stay
@@ -205,7 +218,12 @@ server_setting() {
 
 upgrading=false
 if [ -n "$restore" ]; then
-  say "Updating the backup's settings for this server:"
+  if [ -f .env ]; then
+    say "Updating the backup's settings for this server:"
+  else
+    say "The backup has no .env, it was made before the manager could read it. Writing a new one:"
+    touch .env
+  fi
   server_setting MANAGER_HOME "$MANAGER_HOME"
   server_setting MATTER_UID "$uid"
   server_setting MATTER_GID "$gid"

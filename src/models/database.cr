@@ -67,6 +67,11 @@ module App
       @@db || raise "database not connected, call App::Database.connect"
     end
 
+    # Writes a consistent copy of the database to *path*, while it's in use
+    def self.snapshot(path : String) : Nil
+      db.exec "VACUUM INTO ?", path
+    end
+
     def self.close : Nil
       @@db.try &.close
       @@db = nil

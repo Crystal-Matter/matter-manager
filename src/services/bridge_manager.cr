@@ -19,6 +19,7 @@ module App
     getter matter : MatterController
     getter hub : StatusHub
     getter updates : UpdateScheduler { UpdateScheduler.new(self) }
+    getter backups : BackupStore { BackupStore.new(self) }
 
     @bridges = {} of String => Bridge
     @lock = Mutex.new
@@ -33,6 +34,7 @@ module App
       bridges.load
       bridges.watch_docker_events
       bridges.updates.start
+      bridges.backups.start
       bridges
     end
 
@@ -44,6 +46,19 @@ module App
         bridge.override_changed = (bridge.write_override rescue false)
         @lock.synchronize { @bridges[record.id] = bridge }
         spawn(name: "supervise #{record.id}") { bridge.supervise }
+      end
+    end
+
+    # After a restore: writes each bridge's .env for this server's user, and starts
+    # the bridges that were running when the backup was made
+    def finish_restore(running : Array(String)? = StagedRestore.running) : Nil
+      return unless running
+      all.each do |bridge|
+        next unless bridge.manifest
+        write_env(bridge)
+        bridge.start if running.includes?(bridge.id)
+      rescue error
+        Log.warn(exception: error) { "#{bridge.id}: couldn't restore it" }
       end
     end
 

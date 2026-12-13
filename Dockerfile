@@ -70,7 +70,7 @@ FROM docker:cli AS docker
 FROM alpine:3.23
 WORKDIR /app
 
-RUN apk add --no-cache ca-certificates git tzdata \
+RUN apk add --no-cache ca-certificates git tzdata zip unzip \
     && addgroup -g 10001 manager \
     && adduser -D -H -u 10001 -G manager -s /sbin/nologin manager
 

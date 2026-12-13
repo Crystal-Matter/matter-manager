@@ -74,6 +74,11 @@ module App
   puts "Launching #{NAME} v#{VERSION}"
 end
 
+# A restore staged before the last restart replaces the manager's files before
+# anything opens them
+require "./staged_restore"
+App::StagedRestore.apply
+
 # Requiring config here ensures that the option parser runs before
 # attempting to connect to databases etc.
 require "./config"
@@ -83,7 +88,7 @@ module App
 
   # The database, Matter controller and the installed bridges
   Database.connect
-  BridgeManager.start
+  BridgeManager.start.finish_restore
 
   # Model Context Protocol endpoint for LLM clients
   ActionController::MCPServer.mount(server, MCP_PATH) unless MCP_PATH.empty?

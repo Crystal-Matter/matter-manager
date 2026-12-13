@@ -99,7 +99,7 @@ say "Writing $file"
 umask 077
 # the home directory goes in as matter-backup/home, symlink targets stay as they are
 tar -czf "$partial" -C "$stage" matter-backup \
-  -C "$MANAGER_HOME" --transform='s,^\.,matter-backup/home,S' . ||
+  -C "$MANAGER_HOME" --exclude=./backups --exclude=./.restore --transform='s,^\.,matter-backup/home,S' . ||
   fail "couldn't read every file in $MANAGER_HOME, run it with sudo -E sh backup.sh to read files bridges wrote as other users"
 # replaces an earlier backup with the same name only once this one is complete
 mv "$partial" "$file"

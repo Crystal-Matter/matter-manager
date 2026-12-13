@@ -36,6 +36,16 @@ module App
   MANAGER_HOME = File.expand_path(ENV["MANAGER_HOME"]? || "./data")
   BRIDGES_PATH = File.join(MANAGER_HOME, "bridges")
   STATE_PATH   = File.join(MANAGER_HOME, "manager")
+  BACKUPS_PATH = File.join(MANAGER_HOME, "backups")
+  # where an uploaded backup waits for the manager to restart
+  RESTORE_PATH = File.join(MANAGER_HOME, ".restore")
+
+  # The manager's own docker-compose.yml and .env, mounted read only so backups
+  # include them
+  INSTALL_PATH = ENV["INSTALL_PATH"]? || "/install"
+  ZIP_BIN      = ENV["ZIP_BIN"]? || "zip"
+  UNZIP_BIN    = ENV["UNZIP_BIN"]? || "unzip"
+  TAR_BIN      = ENV["TAR_BIN"]? || "tar"
 
   DOCKER_SOCKET = ENV["DOCKER_SOCKET"]? || "/var/run/docker.sock"
   DOCKER_BIN    = ENV["DOCKER_BIN"]? || "docker"

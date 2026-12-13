@@ -1,5 +1,5 @@
 import { api, socketUrl, ApiError } from "./api";
-import type { BridgeStatus, UpdatesState, User } from "./types";
+import type { BackupsState, BridgeStatus, UpdatesState, User } from "./types";
 
 // The signed in user and every bridge's live status
 
@@ -8,6 +8,7 @@ class AppState {
   loaded = $state(false);
   bridges = $state<Record<string, BridgeStatus>>({});
   updates = $state<UpdatesState | null>(null);
+  backups = $state<BackupsState | null>(null);
   connected = $state(false);
   #socket: WebSocket | null = null;
   #retry = 1000;
@@ -31,6 +32,7 @@ class AppState {
       const bridges = await api.get<BridgeStatus[]>("/api/bridges");
       this.bridges = Object.fromEntries(bridges.map((bridge) => [bridge.id, bridge]));
       this.updates = await api.get<UpdatesState>("/api/updates");
+      this.backups = await api.get<BackupsState>("/api/backups");
       this.listen();
     } catch (error) {
       if (!(error instanceof ApiError && error.status === 401)) throw error;
@@ -62,6 +64,7 @@ class AppState {
       if (message.type === "bridge") this.update(message.data);
       if (message.type === "removed") this.remove(message.data.id);
       if (message.type === "updates") this.updates = message.data;
+      if (message.type === "backups") this.backups = message.data;
     };
     socket.onclose = () => {
       this.connected = false;

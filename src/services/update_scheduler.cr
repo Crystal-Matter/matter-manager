@@ -84,7 +84,7 @@ module App
 
     # Checks a cron line, returning it tidied. Raises ArgumentError for lines
     # cron can't read and for schedules that run too often.
-    def self.normalise(line : String, location : Time::Location = Time::Location.local) : String?
+    def self.normalise(line : String, location : Time::Location = Time::Location.local, what : String = "updates") : String?
       line = line.strip.split(/\s+/).join(' ')
       return if line.empty?
       unless line.starts_with?('@') || line.split(' ').size == 5
@@ -100,7 +100,7 @@ module App
         raise ArgumentError.new("#{line} isn't a schedule cron can read")
       end
       if runs.each_cons_pair.any? { |first, second| second - first < MINIMUM_GAP }
-        raise ArgumentError.new("updates can run at most every #{MINIMUM_GAP.total_minutes.to_i} minutes")
+        raise ArgumentError.new("#{what} can run at most every #{MINIMUM_GAP.total_minutes.to_i} minutes")
       end
       line
     end

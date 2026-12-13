@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Server, Plus, Users, KeyRound, LogOut, Download } from "@lucide/svelte";
+  import { Server, Plus, Users, KeyRound, LogOut, Download, Archive } from "@lucide/svelte";
   import { app } from "../lib/state.svelte";
   import { router, bridgePath } from "../lib/router.svelte";
   import { bridgeLamp } from "../lib/format";
@@ -40,6 +40,10 @@
       <Download size={16} strokeWidth={1.5} />
       <span>Updates</span>
       {#if app.updatable.length}<span class="count mono available">{app.updatable.length}</span>{/if}
+    </a>
+    <a class="row" class:active={route.name === "backups"} href="#/backups">
+      <Archive size={16} strokeWidth={1.5} />
+      <span>Backups</span>
     </a>
   </div>
 

@@ -112,6 +112,25 @@ export interface UpdatesState {
   updating: boolean;
 }
 
+export interface Backup {
+  name: string;
+  created_at: number;
+  kind: "manual" | "automatic" | "uploaded" | "before-restore";
+  size: number;
+}
+
+export interface BackupsState {
+  backups: Backup[];
+  schedule: string | null;
+  keep: number;
+  next_backup: number | null;
+  time_zone: string;
+  includes_settings: boolean;
+  creating: boolean;
+  restoring: boolean;
+  last_error: string | null;
+}
+
 export interface Thermostat {
   local_temperature: number | null;
   outdoor_temperature: number | null;

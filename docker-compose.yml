@@ -65,3 +65,5 @@ services:
         target: "${MANAGER_HOME:-/opt/matter-manager}"
         bind:
           create_host_path: false
+      # this folder, so backups made in the manager include this file and .env
+      - ./:/install:ro

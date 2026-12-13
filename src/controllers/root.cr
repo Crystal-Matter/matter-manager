@@ -16,10 +16,14 @@ class App::Root < App::Base
     getter name : String = NAME
     getter version : String = VERSION
     getter? docker : Bool
+    # changes each time the manager starts, so clients can tell it restarted
+    getter started_at : Int64 = STARTED_AT.to_unix
 
     def initialize(@docker)
     end
   end
+
+  STARTED_AT = Time.utc
 
   # used by the container health check
   @[AC::Route::GET("/api/health")]

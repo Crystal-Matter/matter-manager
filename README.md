@@ -101,24 +101,39 @@ It downloads the latest compose file, keeping the previous one as `docker-compos
 
 ## Backups and moving to a new server
 
-`backup.sh` saves everything needed to bring the manager back on another server, in one file:
+A backup holds everything needed to bring the manager back, on this server or another, in one file:
 
-- `docker-compose.yml` and `.env`, including sign in provider secrets
 - the manager's database: people, roles, API tokens, bridges and settings
 - the manager's Matter fabric, so it stays paired with every bridge
 - each bridge's checkout, configuration and Matter state, so home controllers stay paired with it
+- `docker-compose.yml` and `.env`, including sign in provider secrets
 
-Images aren't included, the new server downloads them. The backup holds device keys and other secrets, so keep it somewhere private.
+Images aren't included, they're downloaded again. A backup holds device keys and other secrets, so keep it somewhere private.
+
+### In the manager
+
+Open **Backups** in the sidebar. Admins can:
+
+- **Back up now.** Bridges keep running while it's made.
+- **Download** a backup as a zip file. Backups are kept on the server's own disk, so download copies to somewhere else too: they won't help if the disk or SD card fails.
+- **Restore** a backup from the list, or **Restore from file** with a zip from this page or a `.tar.gz` from `backup.sh`. People, settings and bridges are replaced with the backup's, and bridges that aren't in it are removed. The current state is backed up first, then the manager restarts to finish, and starts the bridges that were running when the backup was made.
+- **Back up automatically** on a cron schedule, keeping the newest 5 automatic backups or another number. Backups made by hand, uploaded or made before a restore stay until they're deleted.
+
+Backups go in `backups` in `MANAGER_HOME`. If the page says backups don't include `.env`, run `install.sh` again: older compose files didn't let the manager read it.
+
+### From the command line
+
+`backup.sh` makes the same backup as a `.tar.gz`, for when the manager isn't running or to copy backups off the server with cron:
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/Crystal-Matter/matter-manager/main/scripts/backup.sh
 sh backup.sh
 ```
 
-The manager and its bridges stop for the few seconds the backup takes, so its files are consistent, then start again. Give a file name to choose where it goes, like `sh backup.sh /mnt/usb/matter.tar.gz`. For a nightly backup, add a line to `crontab -e`:
+The manager and its bridges stop for the few seconds it takes, then start again. Give a file name to choose where it goes, like `sh backup.sh /mnt/usb/matter.tar.gz`. For a nightly copy on a USB drive, add a line to `crontab -e`:
 
 ```
-30 3 * * * sh ~/backup.sh ~/backups/matter-$(date +\%a).tar.gz
+30 3 * * * sh ~/backup.sh /mnt/usb/matter-$(date +\%a).tar.gz
 ```
 
 This keeps a week of backups, one for each weekday. backup.sh replaces last week's file only once the new backup is complete, so a failed backup never loses the previous one.
@@ -131,7 +146,9 @@ This keeps a week of backups, one for each weekday. backup.sh replaces last week
    sh backup.sh --stop matter-backup.tar.gz
    ```
 
-2. Copy `matter-backup.tar.gz` to the new server, like `scp matter-backup.tar.gz newserver:`.
+   A backup downloaded from the Backups page works too, but then stop the old server's manager and bridges yourself, or turn the server off.
+
+2. Copy the backup to the new server, like `scp matter-backup.tar.gz newserver:`.
 3. On the new server, download the install script and restore:
 
    ```sh
@@ -139,7 +156,7 @@ This keeps a week of backups, one for each weekday. backup.sh replaces last week
    sh install.sh --restore matter-backup.tar.gz
    ```
 
-   It installs Docker if needed, restores the files and starts the manager and the bridges that were running. The settings that belong to the server, your user and its groups, are updated for the new one.
+   It takes a `.tar.gz` from `backup.sh` or a zip from the Backups page. It installs Docker if needed, restores the files and starts the manager and the bridges that were running. The settings that belong to the server, your user and its groups, are updated for the new one.
 
 Home controllers find the bridges at the new server's address by themselves, nothing needs pairing again. On the old server, the manager and bridges stay stopped, even after a restart, so it can go back into service by running `cd ~/matter-manager && docker compose up -d` and starting the bridges in the manager.
 
