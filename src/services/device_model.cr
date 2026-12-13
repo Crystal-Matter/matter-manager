@@ -271,7 +271,9 @@ module App
           data.int(endpoint, Ids::LEVEL_CONTROL, Ids::MAX_LEVEL) || 254_i64)
       end
 
-      if data.has_cluster?(endpoint, Ids::THERMOSTAT)
+      # commands go to the device's own endpoint, so a part's thermostat (such as
+      # the native water heater under an EcoNet heater) doesn't replace its state
+      if data.has_cluster?(endpoint, Ids::THERMOSTAT) && device.thermostat.nil?
         device.thermostat = thermostat(endpoint, data, data.has_cluster?(endpoint, Ids::FAN_CONTROL))
       end
 

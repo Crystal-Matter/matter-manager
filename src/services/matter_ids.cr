@@ -107,6 +107,7 @@ module App
       0x0202 => "Window covering",
       0x0510 => "Electrical sensor",
       0x050C => "EVSE",
+      0x050F => "Water heater",
       0x0042 => "Water valve",
       0x0043 => "Water leak detector",
       0x0076 => "Smoke and CO alarm",
