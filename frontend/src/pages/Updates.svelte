@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { Download, RefreshCw, TriangleAlert } from "@lucide/svelte";
+  import { Copy, Download, RefreshCw, TriangleAlert } from "@lucide/svelte";
   import { api } from "../lib/api";
+  import { copyText } from "../lib/clipboard";
   import { app } from "../lib/state.svelte";
   import { bridgePath } from "../lib/router.svelte";
   import { duration } from "../lib/format";
@@ -19,6 +20,15 @@
 
   let error = $state<string | null>(null);
   let checking = $state(false);
+  let copied = $state<"copied" | "failed" | null>(null);
+
+  const manager = $derived(updates?.manager);
+  const script = $derived(manager?.commands.join("\n") ?? "");
+
+  async function copyCommands() {
+    copied = (await copyText(script)) ? "copied" : "failed";
+    setTimeout(() => (copied = null), 1500);
+  }
 
   // the schedule form, filled from the saved schedule
   let enabled = $state(false);
@@ -110,7 +120,7 @@
   <div>
     <h1>Updates</h1>
     <p class="secondary summary">
-      Bridges are checked for newer images and commits every {updates ? Math.round(updates.check_interval / 60) : 6} hours.
+      The manager and its bridges are checked for newer images, and bridges for new commits, every {updates ? Math.round(updates.check_interval / 60) : 6} hours.
       {#if updates?.checking || checking}Checking now{:else if updates?.last_check}Last checked {ago(updates.last_check)}{:else}Not checked since the manager started{/if}
     </p>
   </div>
@@ -128,6 +138,45 @@
 
 <div class="layout">
   <section class="card list">
+    {#if manager}
+      <div class="row">
+        <div class="who">
+          <span>Matter manager</span>
+          <span class="meta mono">{manager.image ?? "not in a container"} · {manager.version}</span>
+        </div>
+        <div class="what">
+          {#if manager.update?.available}
+            <span class="available"><span class="dot" aria-hidden="true"></span>{manager.update.reasons.join(", ")}</span>
+            {#if manager.update.latest_digest && manager.update.current_digest !== manager.update.latest_digest}
+              <span class="meta mono">{digest(manager.update.current_digest ?? undefined)} → {digest(manager.update.latest_digest)}</span>
+            {/if}
+          {:else if manager.update?.error}
+            <span class="problem">{manager.update.error}</span>
+          {:else if manager.update}
+            <span class="secondary">Up to date</span>
+            <span class="meta mono">{digest(manager.update.current_digest ?? undefined)}</span>
+          {:else}
+            <span class="muted">Not checked yet</span>
+          {/if}
+        </div>
+        <div class="act"></div>
+        {#if manager.update?.available}
+          <div class="instructions">
+            <p class="secondary">
+              The manager can't replace its own container. Run this on the server{manager.directory ? "" : ", in the folder it was installed in"}.
+              It downloads the newest compose file and image, keeps the settings in .env and restarts the manager. Bridges keep
+              running while it restarts
+            </p>
+            <pre class="mono">{script}</pre>
+            <div>
+              <button class="small" onclick={copyCommands}>
+                <Copy size={16} strokeWidth={1.5} />{copied === "copied" ? "Copied" : copied === "failed" ? "Select and copy it" : "Copy commands"}
+              </button>
+            </div>
+          </div>
+        {/if}
+      </div>
+    {/if}
     {#if bridges.length === 0}
       <p class="secondary empty">No bridges installed yet</p>
     {/if}
@@ -302,6 +351,30 @@
     height: 6px;
     border-radius: 50%;
     background: var(--accent);
+  }
+
+  .instructions {
+    grid-column: 1 / -1;
+    display: grid;
+    gap: 12px;
+    padding-bottom: 8px;
+  }
+
+  .instructions p {
+    font-size: 13px;
+    max-width: 640px;
+  }
+
+  pre {
+    margin: 0;
+    padding: 12px;
+    border-radius: 10px;
+    background: var(--bg-deep);
+    border: 1px solid var(--line);
+    font-size: 12px;
+    line-height: 18px;
+    white-space: pre-wrap;
+    word-break: break-all;
   }
 
   .problem {

@@ -5,7 +5,8 @@ class App::Updates < App::Authenticated
 
   getter bridges : BridgeManager { BridgeManager.instance }
 
-  # the auto-update schedule and when bridges were last and are next checked
+  # the auto-update schedule, when bridges were last and are next checked, and
+  # whether the manager itself has an update with the commands that apply it
   @[AC::Route::GET("/")]
   def index : UpdateScheduler::State
     bridges.updates.state

@@ -20,6 +20,7 @@ module App
     getter hub : StatusHub
     getter updates : UpdateScheduler { UpdateScheduler.new(self) }
     getter backups : BackupStore { BackupStore.new(self) }
+    getter manager_update : ManagerUpdate { ManagerUpdate.new(docker) }
 
     @bridges = {} of String => Bridge
     @lock = Mutex.new

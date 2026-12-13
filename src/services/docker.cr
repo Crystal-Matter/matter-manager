@@ -76,6 +76,8 @@ module App
         getter image : String
         @[JSON::Field(key: "Tty")]
         getter? tty : Bool = false
+        @[JSON::Field(key: "Labels")]
+        getter labels : Hash(String, String) = {} of String => String
       end
 
       @[JSON::Field(key: "Id")]

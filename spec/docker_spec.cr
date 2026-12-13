@@ -1,5 +1,7 @@
 require "./spec_helper"
 
+MANAGER_CONTAINER = "0123456789abcdef" * 4
+
 # A fake Docker Engine on a UNIX socket, answering the requests the manager makes
 private def with_fake_docker(&)
   path = File.join(SPEC_HOME, "fake-#{Random::Secure.hex(4)}.sock")
@@ -16,6 +18,12 @@ private def with_fake_docker(&)
         Id: "abc123def4567890", Names: ["/daikin"], Image: "stakach/daikin_ac-matter:latest",
         State: "running", Status: "Up 2 minutes", Labels: {"com.docker.compose.service" => "daikin_ac-matter"},
       }].to_json
+    when "/v1.47/containers/#{MANAGER_CONTAINER}/json"
+      context.response.print({
+        Id: MANAGER_CONTAINER, Name: "/matter-manager", Image: "sha256:running", RestartCount: 0,
+        State: {Status: "running", Running: true},
+        Config: {Image: "stakach/daikin_ac-matter:latest", Labels: {"com.docker.compose.project.working_dir" => "/home/pi/matter manager"}},
+      }.to_json)
     when "/v1.47/containers/missing/json"
       context.response.status_code = 404
       context.response.print %({"message": "No such container: missing"})
@@ -86,6 +94,49 @@ private def with_fake_docker(&)
 end
 
 module App
+  describe ManagerUpdate do
+    it "finds the manager's container from its mounts" do
+      mountinfo = <<-TEXT
+        1170 1153 0:120 / / rw,relatime master:1 - overlay overlay rw
+        1182 1170 8:32 /var/lib/docker/containers/#{MANAGER_CONTAINER}/resolv.conf /etc/resolv.conf rw - ext4 /dev/sdc rw
+        1183 1170 8:32 /var/lib/docker/containers/#{MANAGER_CONTAINER}/hostname /etc/hostname rw - ext4 /dev/sdc rw
+        TEXT
+      ManagerUpdate.container_id(mountinfo).should eq MANAGER_CONTAINER
+      ManagerUpdate.container_id("1170 1153 0:120 / / rw - overlay overlay rw").should be_nil
+    end
+
+    it "compares the image the manager runs with its registry, and says how to update" do
+      mountinfo = File.join(SPEC_HOME, "mountinfo-#{Random::Secure.hex(4)}")
+      File.write(mountinfo, "1183 1170 8:32 /var/lib/docker/containers/#{MANAGER_CONTAINER}/hostname /etc/hostname rw - ext4 /dev/sdc rw\n")
+      with_fake_docker do |docker, _requests|
+        status = ManagerUpdate.new(docker, mountinfo).check
+        status.image.should eq "stakach/daikin_ac-matter:latest"
+        status.directory.should eq "/home/pi/matter manager"
+        update = status.update || fail "no update status"
+        update.reasons.should eq ["A newer image is available", "A downloaded image isn't running yet"]
+        update.latest_digest.should eq "sha256:bbb"
+        status.commands.should eq [
+          "cd '/home/pi/matter manager'",
+          "curl -fsSLO #{ManagerUpdate::INSTALL_SCRIPT}",
+          "INSTALL_DIR='/home/pi/matter manager' sh install.sh",
+        ]
+        ManagerUpdate.quote("/home/pi/matter-manager").should eq "/home/pi/matter-manager"
+        ManagerUpdate.quote("/srv/it's here").should eq "'/srv/it'\\''s here'"
+      end
+    ensure
+      File.delete?(mountinfo) if mountinfo
+    end
+
+    it "says when it isn't running in a container" do
+      with_fake_docker do |docker, _requests|
+        status = ManagerUpdate.new(docker, "/nonexistent/mountinfo").check
+        status.image.should be_nil
+        status.update.try(&.error).should_not be_nil
+        status.commands.first.should eq "cd ~/matter-manager"
+      end
+    end
+  end
+
   describe Docker do
     it "lists a compose project's containers" do
       with_fake_docker do |docker, requests|

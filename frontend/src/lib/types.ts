@@ -110,6 +110,17 @@ export interface UpdatesState {
   time_zone: string;
   checking: boolean;
   updating: boolean;
+  manager: ManagerUpdate;
+}
+
+// whether the manager itself has an update; it can't replace its own
+// container, so the commands are run on the server
+export interface ManagerUpdate {
+  version: string;
+  image: string | null;
+  directory: string | null;
+  update: UpdateStatus | null;
+  commands: string[];
 }
 
 export interface Backup {

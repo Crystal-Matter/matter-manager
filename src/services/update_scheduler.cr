@@ -31,8 +31,10 @@ module App
       getter time_zone : String
       getter? checking : Bool
       getter? updating : Bool
+      # whether the manager itself has an update, and how to apply it
+      getter manager : ManagerUpdate::Status
 
-      def initialize(@auto_update, @next_update, @check_interval, @last_check, @next_check, @time_zone, @checking, @updating)
+      def initialize(@auto_update, @next_update, @check_interval, @last_check, @next_check, @time_zone, @checking, @updating, @manager)
       end
     end
 
@@ -71,6 +73,7 @@ module App
         time_zone: @location.name,
         checking: checking?,
         updating: updating?,
+        manager: @manager.manager_update.status,
       )
     end
 
@@ -143,6 +146,11 @@ module App
           Log.warn { "#{bridge.id}: #{status.error}" } if status.error
         rescue error
           Log.warn(exception: error) { "#{bridge.id}: update check failed" }
+        end
+        begin
+          @manager.manager_update.check
+        rescue error
+          Log.warn(exception: error) { "the manager's update check failed" }
         end
         @last_check = Time.utc
       ensure
