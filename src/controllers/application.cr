@@ -10,6 +10,9 @@ abstract class App::Base < ActionController::Base
   class Forbidden < Exception
   end
 
+  class TooManyRequests < Exception
+  end
+
   # This makes it simple to match client requests with server side logs.
   @[AC::Route::Filter(:before_action)]
   def set_request_id
@@ -65,6 +68,11 @@ abstract class App::Base < ActionController::Base
   @[AC::Route::Exception(Forbidden, status_code: HTTP::Status::FORBIDDEN)]
   def forbidden(error) : ErrorResponse
     ErrorResponse.new(error.message || "forbidden")
+  end
+
+  @[AC::Route::Exception(TooManyRequests, status_code: HTTP::Status::TOO_MANY_REQUESTS)]
+  def too_many_requests(error) : ErrorResponse
+    ErrorResponse.new(error.message || "too many attempts")
   end
 
   @[AC::Route::Exception(App::BridgeManager::NotFound, status_code: HTTP::Status::NOT_FOUND)]

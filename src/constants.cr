@@ -61,6 +61,15 @@ module App
   # When unset they're built from the request's Host header
   PUBLIC_URL = ENV["PUBLIC_URL"]?.presence.try(&.rchop('/'))
 
+  # Signing in with the server's own user accounts, on unless set to false
+  LOCAL_SIGN_IN = ENV["LOCAL_SIGN_IN"]? != "false"
+
+  # Where the host's passwd, shadow and group files are, its /etc mounted read only
+  LOCAL_ACCOUNTS_PATH = ENV["LOCAL_ACCOUNTS_PATH"]?.presence || "/etc"
+
+  # Only members of this group on the host can sign in, when set
+  LOCAL_SIGN_IN_GROUP = ENV["LOCAL_SIGN_IN_GROUP"]?.presence
+
   # Allows signing in without an OAuth provider, for development and tests only
   DEVELOPER_SIGN_IN = ENV["DEVELOPER_SIGN_IN"]? == "true"
 

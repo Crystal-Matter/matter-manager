@@ -29,6 +29,22 @@ RUN case "$TARGETARCH" in \
         --target "$target" --cross-compile --release --static --no-debug --threads=2 \
         -o /app/bin/matter-manager > /app/bin/link.sh
 
+# libxcrypt, to check the server's password hashes. Alpine doesn't package it, and
+# musl's crypt can't read yescrypt, the default on Debian, Ubuntu and Raspberry Pi OS
+FROM 84codes/crystal:latest-alpine AS xcrypt
+ARG XCRYPT_VERSION=4.5.2
+ARG XCRYPT_SHA256=71513a31c01a428bccd5367a32fd95f115d6dac50fb5b60c779d5c7942aec071
+WORKDIR /build
+RUN apk add --no-cache build-base linux-headers perl xz \
+    && wget -q "https://github.com/besser82/libxcrypt/releases/download/v${XCRYPT_VERSION}/libxcrypt-${XCRYPT_VERSION}.tar.xz" \
+    && echo "${XCRYPT_SHA256}  libxcrypt-${XCRYPT_VERSION}.tar.xz" | sha256sum -c - \
+    && tar xf "libxcrypt-${XCRYPT_VERSION}.tar.xz" \
+    && cd "libxcrypt-${XCRYPT_VERSION}" \
+    && ./configure --prefix=/opt/xcrypt --enable-static --disable-shared \
+        --enable-hashes=strong,glibc --enable-obsolete-api=no --disable-werror \
+    && make -j"$(nproc)" \
+    && make install
+
 FROM 84codes/crystal:latest-alpine AS link
 WORKDIR /app
 
@@ -36,6 +52,8 @@ RUN apk add --no-cache \
     ca-certificates gmp-dev gmp-static openssl-dev openssl-libs-static \
     pcre2-dev pcre2-static sqlite-dev sqlite-static tzdata yaml-dev yaml-static zlib-dev zlib-static
 
+# in place of musl's empty libcrypt.a
+COPY --from=xcrypt /opt/xcrypt/lib/libcrypt.a /usr/lib/libcrypt.a
 COPY shard.yml shard.lock ./
 COPY --from=compile /app/lib/ lib/
 COPY --from=compile /app/bin/ bin/

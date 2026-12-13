@@ -12,7 +12,7 @@ jobs:
       - uses: crystal-lang/install-crystal@v1
         with:
           crystal: "1.22"
-      - run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+      - run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev libcrypt-dev
       - run: shards install --frozen
       - run: crystal tool format --check
       - run: cd lib/ameba && shards build && cd ../.. && lib/ameba/bin/ameba

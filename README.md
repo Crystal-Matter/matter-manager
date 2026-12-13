@@ -22,18 +22,20 @@ sudo mkdir -p /opt/matter-manager && sudo chown 1000:1000 /opt/matter-manager
 cat > .env <<ENV
 MANAGER_HOME=/opt/matter-manager
 DOCKER_GID=$(getent group docker | cut -d: -f3)
-GITHUB_CLIENT_ID=...
-GITHUB_CLIENT_SECRET=...
+SHADOW_GID=$(getent group shadow | cut -d: -f3)
 ENV
 docker compose up -d
 ```
 
-Open `http://<server>:8540`. The first person to sign in becomes the admin. Everyone after that can only view until an admin changes their role under People.
+Open `http://<server>:8540` and sign in with your username and password on the server. The first person to sign in becomes the admin. Everyone after that can only view until an admin changes their role under People.
 
 | Variable | Purpose | Default |
 | --- | --- | --- |
 | `MANAGER_HOME` | Bridges, their configuration and the manager's state. Mounted at the same path inside the container, because bridge compose files bind mount from it | `/opt/matter-manager` |
 | `DOCKER_GID` | The group that owns `/var/run/docker.sock` | `999` |
+| `SHADOW_GID` | The server's `shadow` group, which can read `/etc/shadow`, for signing in with the server's accounts | `42` |
+| `LOCAL_SIGN_IN` | `false` turns off signing in with the server's accounts | `true` |
+| `LOCAL_SIGN_IN_GROUP` | Only members of this group on the server can sign in with their account, like `matter` | anyone with a login account |
 | `MATTER_UID`, `MATTER_GID` | The user the manager and its bridges run as | `1000` |
 | `MANAGER_PORT` | The web UI and API port | `8540` |
 | `PUBLIC_URL` | The address people open, like `https://matter.home.example`, used in sign in redirects | the request's host |
@@ -46,9 +48,20 @@ Open `http://<server>:8540`. The first person to sign in becomes the admin. Ever
 | `UPDATE_CHECK_INTERVAL` | Minutes between checks for newer bridge images and commits | `360` |
 | `DEVELOPER_SIGN_IN` | `true` lets anyone sign in with just a name. Only for trying it out | `false` |
 
+### Signing in with the server's accounts
+
+By default people sign in with their account on the server. The manager mounts the server's `/etc` read only and checks passwords against `/etc/shadow`. It reads yescrypt hashes, the default on Debian, Ubuntu and Raspberry Pi OS, as well as SHA-512 and older formats. It never changes these files.
+
+- Accounts with a uid from 1000 and a login shell can sign in. root, system accounts, locked accounts and accounts without a password can't.
+- To narrow it down, create a group and set `LOCAL_SIGN_IN_GROUP`, for example `sudo groupadd matter && sudo usermod -aG matter steve`.
+- After five wrong passwords from one address, or for one username, sign in is refused for 15 minutes.
+- `/etc/shadow` must be readable by the `shadow` group, as it is on Debian, Ubuntu and Raspberry Pi OS. On distributions where only root can read it, like Fedora and Arch, the sign in page says so. Use a sign in provider there instead.
+
+The manager can read every password hash on the server. It already controls Docker on the server, which is the same as root access, so this adds nothing an attacker who took over the manager couldn't already do.
+
 ### Sign in providers
 
-Each provider redirects back to `<PUBLIC_URL>/auth/<provider>/callback`. The providers never connect to that address themselves, only your browser does, so the manager doesn't need to be reachable from the internet.
+Google, GitHub and Microsoft are optional, set their client ID and secret to offer them next to the server's accounts. Each provider redirects back to `<PUBLIC_URL>/auth/<provider>/callback`. The providers never connect to that address themselves, only your browser does, so the manager doesn't need to be reachable from the internet.
 
 - **GitHub** accepts a plain `http://192.168.x.x:8540` address. It's the simplest to set up.
 - **Microsoft** needs `https`, but any hostname works, including `https://matter.local`.

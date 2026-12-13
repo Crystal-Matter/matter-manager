@@ -2,8 +2,9 @@ require "multi_auth"
 require "multi_auth/providers/generic_oauth2"
 require "random/secure"
 
-# Signing in with Google, GitHub or Microsoft. The first person to sign in becomes
-# the admin, everyone after them can view until an admin changes their role.
+# Signing in with an account on the server, or with Google, GitHub or Microsoft.
+# The first person to sign in becomes the admin, everyone after them can view
+# until an admin changes their role.
 @[AC::MCP(hide: true)]
 class App::Auth < App::Base
   base "/auth"
@@ -63,15 +64,55 @@ class App::Auth < App::Base
     getter? developer : Bool
     # true until the first person signs in, they become the admin
     getter? first_user : Bool
+    # signing in with an account on the server, unless LOCAL_SIGN_IN is false
+    getter? local : Bool
+    # why accounts on the server can't be used right now
+    getter local_problem : String?
 
-    def initialize(@providers, @developer, @first_user)
+    def initialize(@providers, @developer, @first_user, @local, @local_problem)
     end
   end
 
   # the ways to sign in
   @[AC::Route::GET("/providers")]
   def sign_in_options : SignInOptions
-    SignInOptions.new(Auth.providers, DEVELOPER_SIGN_IN, User.count.zero?)
+    problem = LOCAL_SIGN_IN ? LocalAccounts.problem : nil
+    Log.warn { "signing in with server accounts isn't available: #{problem}" } if problem
+    SignInOptions.new(Auth.providers, DEVELOPER_SIGN_IN, User.count.zero?, LOCAL_SIGN_IN, problem)
+  end
+
+  struct Credentials
+    include JSON::Serializable
+    getter username : String
+    getter password : String
+
+    def initialize(@username, @password)
+    end
+  end
+
+  # signs in with a user account on the server and its password
+  @[AC::Route::POST("/local", body: :credentials)]
+  def local(credentials : Credentials) : User
+    raise Forbidden.new("signing in with server accounts is turned off") unless LOCAL_SIGN_IN
+    if problem = LocalAccounts.problem
+      raise Forbidden.new("signing in with server accounts isn't available: #{problem}")
+    end
+    username = credentials.username.strip
+    keys = ["ip:#{client_ip}", "user:#{username.downcase}"]
+    if wait = LocalAccounts::Throttle.wait(keys)
+      raise TooManyRequests.new("too many attempts, try again in #{(wait.total_minutes.ceil).to_i} minutes")
+    end
+
+    account = LocalAccounts.authenticate(username, credentials.password)
+    unless account
+      LocalAccounts::Throttle.failed(keys)
+      Log.warn { "server account sign in failed for #{username.inspect} from #{client_ip}" }
+      raise Unauthorized.new("the username or password isn't right")
+    end
+    LocalAccounts::Throttle.succeeded(keys)
+    user = User.sign_in("local", account.name, account.full_name, nil, nil)
+    session["user_id"] = user.id
+    user
   end
 
   # starts signing in with a provider
