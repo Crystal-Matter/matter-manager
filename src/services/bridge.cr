@@ -508,6 +508,25 @@ module App
       publish
     end
 
+    # The QR code as SVG. It has a viewBox so it scales to whatever box it's shown
+    # in (a fixed width and height get cropped), and the four module quiet zone
+    # that scanners need around the code.
+    def self.qr_svg(payload : String) : String
+      qr = QRCode.new(payload, level: :m)
+      count = qr.module_count
+      quiet = 4
+      size = count + quiet * 2
+      path = String.build do |io|
+        count.times do |row|
+          count.times do |col|
+            io << 'M' << (col + quiet) << ' ' << (row + quiet) << "h1v1h-1z" if qr.checked?(row, col)
+          end
+        end
+      end
+      %(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 #{size} #{size}" shape-rendering="crispEdges" role="img" aria-label="Matter pairing QR code">) +
+        %(<rect width="#{size}" height="#{size}" fill="#fff"/><path d="#{path}" fill="#000"/></svg>)
+    end
+
     def open_pairing_window : Pairing
       # a bridge has one window at a time, a new one replaces any that's open
       window = begin
@@ -522,7 +541,7 @@ module App
       product = snapshot.try(&.product_id).try(&.to_u16) || 0x8000_u16
       payload = Matter::SetupPayload::QRCode.generate_qr_code(window.discriminator, window.pin, vendor, product,
         capabilities: Matter::SetupPayload::QRCode::DiscoveryCapability::OnNetwork)
-      svg = QRCode.new(payload, level: :m).as_svg
+      svg = Bridge.qr_svg(payload)
       pairing = Pairing.new(window.manual_pairing_code, payload, svg, Time.utc + PAIRING_WINDOW.seconds)
       @pairing = pairing
       # the snapshot from before the window opened would close it again on the next poll

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { copyText } from "../lib/clipboard";
   import { onMount } from "svelte";
   import { Copy } from "@lucide/svelte";
   import { api } from "../lib/api";
@@ -8,7 +9,7 @@
   let name = $state("");
   let secret = $state<string | null>(null);
   let error = $state<string | null>(null);
-  let copied = $state(false);
+  let copied = $state<string | null>(null);
 
   const endpoint = `${location.origin}/mcp`;
   const command = $derived(`claude mcp add --transport http matter-manager ${endpoint} --header "Authorization: Bearer ${secret ?? "<token>"}"`);
@@ -36,10 +37,9 @@
     tokens = tokens.filter((entry) => entry.id !== token.id);
   }
 
-  async function copy(text: string) {
-    await navigator.clipboard?.writeText(text);
-    copied = true;
-    setTimeout(() => (copied = false), 1500);
+  async function copy(text: string, what = "code") {
+    copied = (await copyText(text)) ? what : "failed";
+    setTimeout(() => (copied = null), 1500);
   }
 
   function date(seconds: number | null): string {
@@ -68,7 +68,7 @@
         <p class="secondary">Copy the token now, it isn't shown again</p>
         <div class="inline">
           <code class="mono">{secret}</code>
-          <button class="small" onclick={() => copy(secret ?? "")}><Copy size={16} strokeWidth={1.5} />{copied ? "Copied" : "Copy"}</button>
+          <button class="small" onclick={() => copy(secret ?? "", "token")}><Copy size={16} strokeWidth={1.5} />{copied === "token" ? "Copied" : copied === "failed" ? "Select and copy it" : "Copy"}</button>
         </div>
       </div>
     {/if}
@@ -93,7 +93,7 @@
     <h2>Connect Claude Code</h2>
     <p class="secondary">Run this where you develop bridges, not on this server</p>
     <pre class="mono">{command}</pre>
-    <div><button class="small" onclick={() => copy(command)}><Copy size={16} strokeWidth={1.5} />Copy command</button></div>
+    <div><button class="small" onclick={() => copy(command, "command")}><Copy size={16} strokeWidth={1.5} />{copied === "command" ? "Copied" : copied === "failed" ? "Select and copy it" : "Copy command"}</button></div>
     <p class="hint">
       Other MCP clients connect to <span class="mono">{endpoint}</span> over streamable HTTP, sending the token as a bearer
       token. The server's instructions and the guide://bridge-development resource explain how to build a bridge

@@ -77,7 +77,7 @@
         return;
       }
       expires = body.expires_at;
-      // the SVG comes from the manager's QR code encoder, it holds only rects
+      // the SVG comes from the manager's QR code encoder, it holds only a rect and a path
       const svg = body.qr_svg.startsWith("<svg") || body.qr_svg.startsWith("<?xml") ? body.qr_svg : "";
       card.innerHTML = `
         <div class="window">

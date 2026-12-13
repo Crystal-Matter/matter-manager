@@ -18,6 +18,21 @@ module App
       Dir.mkdir_p(File.dirname(path))
       @store = Matter::Controller::StateStore.new(Matter::Storage::YamlFile.new(path))
       @lock = Mutex.new
+      @counter = Matter::Transport::MessageCounter.new
+      @counter_lock = Mutex.new
+    end
+
+    # A client for talking to bridges. Every client uses the manager's one controller
+    # Node ID, and the library allows only one message counter per Node ID, so they
+    # all share a single durable counter, each with its own socket and sessions.
+    # Before the first bridge is commissioned there's no Node ID yet, and the client
+    # gets a temporary one.
+    def new_client : Matter::Controller::Client
+      state = @store.load
+      source = state.commissioner_node_id
+      return Matter::Controller::Client.new if source == Matter::DataType::NodeId::UNSPECIFIED
+      @counter_lock.synchronize { @store.bind_transport_counter(@counter) }
+      Matter::Controller::Client.new(counter_lease: @store.counter_lease(source), shared_message_counter: @counter)
     end
 
     # The fabric the manager administers bridges on, nil until a bridge is commissioned
@@ -30,12 +45,7 @@ module App
     # opens a pairing window
     def commission(node_id : UInt64, manual_code : String, peer : Socket::IPAddress) : Nil
       @lock.synchronize do
-        state = @store.load
-        client = if state.commissioner_node_id == Matter::DataType::NodeId::UNSPECIFIED
-                   Matter::Controller::Client.new
-                 else
-                   Matter::Controller::Client.new(counter_lease: @store.counter_lease(state.commissioner_node_id))
-                 end
+        client = new_client
         # bridges built with the Crystal matter library use the test attestation certificates
         verifier = Matter::Controller::DeviceAttestationVerifier.new(
           Matter::Controller::AttestationTrustStore.matter_test_fixture)
@@ -164,9 +174,8 @@ module App
           return {client, session}
         end
         store = @controller.store
-        state = store.load
-        fabric = state.fabric || raise Matter::CommissioningError.new("the manager hasn't commissioned any bridges")
-        client = Matter::Controller::Client.new(counter_lease: store.counter_lease(state.commissioner_node_id))
+        fabric = store.load.fabric || raise Matter::CommissioningError.new("the manager hasn't commissioned any bridges")
+        client = @controller.new_client
         begin
           pairing = Matter::Controller::Pairing::CasePairing.new(
             resumption_store: Matter::Session::Case::ResumptionStore.new(store.backend))

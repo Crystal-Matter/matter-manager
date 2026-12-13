@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { copyText } from "../lib/clipboard";
   import { Copy, X, TriangleAlert } from "@lucide/svelte";
   import { api } from "../lib/api";
   import { app } from "../lib/state.svelte";
@@ -11,7 +12,7 @@
   let error = $state<string | null>(null);
   let now = $state(Date.now());
   let code = $state("");
-  let copied = $state(false);
+  let copied = $state<string | null>(null);
 
   $effect(() => {
     const timer = setInterval(() => (now = Date.now()), 1000);
@@ -64,10 +65,9 @@
     }
   }
 
-  async function copy(text: string) {
-    await navigator.clipboard?.writeText(text);
-    copied = true;
-    setTimeout(() => (copied = false), 1500);
+  async function copy(text: string, what = "code") {
+    copied = (await copyText(text)) ? what : "failed";
+    setTimeout(() => (copied = null), 1500);
   }
 </script>
 
@@ -79,7 +79,7 @@
         <p class="label">Manual pairing code</p>
         <p class="code mono">{formatCode(pairing.manual_code)}</p>
         <div class="row">
-          <button class="small" onclick={() => copy(pairing.manual_code)}><Copy size={16} strokeWidth={1.5} />{copied ? "Copied" : "Copy code"}</button>
+          <button class="small" onclick={() => copy(pairing.manual_code)}><Copy size={16} strokeWidth={1.5} />{copied === "code" ? "Copied" : copied === "failed" ? "Select and copy it" : "Copy code"}</button>
           {#if app.admin}
             <button class="small quiet" disabled={busy} onclick={close}><X size={16} strokeWidth={1.5} />Close window</button>
           {/if}
@@ -168,7 +168,7 @@
 
   /* the QR code sits on paper, the one bright thing on the screen */
   .qr {
-    padding: 16px;
+    padding: 8px;
     border-radius: 12px;
     background: #fbfaf7;
     box-shadow:
