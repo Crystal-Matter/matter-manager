@@ -1,6 +1,6 @@
 # matter-manager: runs Matter bridges on this server, see README.md
 #
-# Create .env next to this file with at least
+# scripts/install.sh sets this up. By hand, create .env next to this file with at least
 #   MANAGER_HOME=/opt/matter-manager   # where bridges and the manager's state live
 #   DOCKER_GID=999                     # getent group docker | cut -d: -f3
 # then `docker compose up -d` and open http://<server>:8540

@@ -91,5 +91,6 @@ ENV SG_ENV=production \
 
 USER 10001:10001
 EXPOSE 8540/tcp
-HEALTHCHECK --interval=30s --timeout=5s CMD ["sh", "-c", "matter-manager -c http://127.0.0.1:${SG_SERVER_PORT}/api/health"]
+# checked every 2 seconds while starting, so installs and upgrades see it ready sooner
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --start-interval=2s CMD ["sh", "-c", "matter-manager -c http://127.0.0.1:${SG_SERVER_PORT}/api/health"]
 ENTRYPOINT ["matter-manager"]

@@ -19,6 +19,7 @@ jobs:
       - run: crystal spec
       - run: shards build matter-manager
       - run: docker compose config --quiet
+      - run: shellcheck scripts/*.sh
 
   frontend:
     runs-on: ubuntu-latest

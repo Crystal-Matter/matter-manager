@@ -55,6 +55,26 @@ sudo ufw allow 5540:5560/udp
 
 ### 3. Start the manager
 
+Run the install script as your own user, not root. The manager and its bridges run as the user who installs them.
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/Crystal-Matter/matter-manager/main/scripts/install.sh
+sh install.sh
+```
+
+The script:
+
+1. Checks that Docker works without `sudo` and that compose is new enough.
+2. Downloads `docker-compose.yml` to `~/matter-manager`.
+3. Creates `/opt/matter-manager` for bridges and the manager's state. `sudo` asks for your password for this.
+4. Writes `~/matter-manager/.env` with your user, the `docker` and `shadow` groups, and your time zone.
+5. Starts the manager and waits until it answers, then prints its address.
+
+Set `INSTALL_DIR` or `MANAGER_HOME` to use other directories, like `MANAGER_HOME=/srv/matter sh install.sh`.
+
+<details>
+<summary>Doing it by hand</summary>
+
 ```sh
 mkdir ~/matter-manager && cd ~/matter-manager
 curl -O https://raw.githubusercontent.com/Crystal-Matter/matter-manager/main/docker-compose.yml
@@ -70,7 +90,9 @@ ENV
 docker compose up -d
 ```
 
-The `.env` file records which user the manager runs as, the groups that let it use Docker and check passwords, and your time zone for scheduled updates. See [Configuration](#configuration) for everything else it can hold.
+</details>
+
+See [Configuration](#configuration) for the other settings `.env` can hold.
 
 ### 4. Sign in and add a bridge
 
@@ -81,14 +103,14 @@ The `.env` file records which user the manager runs as, the groups that let it u
 
 ### Upgrading the manager
 
-The manager updates bridges, but not itself:
+The manager updates bridges, but not itself. Download the install script again and run it:
 
 ```sh
-cd ~/matter-manager
-docker compose pull && docker compose up -d
+curl -fsSLO https://raw.githubusercontent.com/Crystal-Matter/matter-manager/main/scripts/install.sh
+sh install.sh
 ```
 
-To pick up changes to the compose file, download it again first. Bridges keep running while the manager restarts.
+It downloads the latest compose file, keeping the previous one as `docker-compose.yml.previous` if it changed, and pulls the latest image. It keeps your settings in `.env` and only adds ones that are missing. Bridges keep running while the manager restarts.
 
 ## Configuration
 
