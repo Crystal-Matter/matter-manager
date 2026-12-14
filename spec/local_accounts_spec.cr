@@ -111,3 +111,17 @@ module App
     end
   end
 end
+
+describe App::Auth do
+  it "counts sign in attempts per IPv4 address and per IPv6 /64" do
+    App::Auth.throttle_address("192.168.4.20").should eq "192.168.4.20"
+    App::Auth.throttle_address("::ffff:192.168.4.20").should eq "192.168.4.20"
+    App::Auth.throttle_address("2406:2d40:4456:1600:898a:364a:a48b:f509").should eq "2406:2d40:4456:1600::/64"
+    App::Auth.throttle_address("[2406:2d40:4456:1600::1]").should eq "2406:2d40:4456:1600::/64"
+    App::Auth.throttle_address("2406:2d40::abcd").should eq "2406:2d40:0:0::/64"
+    App::Auth.throttle_address("fe80::1%eth0").should eq "fe80:0:0:0::/64"
+    App::Auth.throttle_address("::1").should eq "0:0:0:0::/64"
+    App::Auth.throttle_address("2406:2d40:4456:1600::5, 10.0.0.1").should eq "2406:2d40:4456:1600::/64"
+    App::Auth.throttle_address("not an address").should eq "not an address"
+  end
+end

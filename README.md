@@ -175,6 +175,7 @@ Settings go in `.env` next to `docker-compose.yml`. Run `docker compose up -d` a
 | `LOCAL_SIGN_IN_GROUP` | Only members of this group on the server can sign in with their account, like `matter` | anyone with a login account |
 | `MATTER_UID`, `MATTER_GID` | The user the manager and its bridges run as | `1000` |
 | `MANAGER_PORT` | The web UI and API port | `8540` |
+| `SG_SERVER_HOST` | One address to listen on, like `192.168.4.47` | every IPv4 and IPv6 address |
 | `PUBLIC_URL` | The address people open, like `https://matter.home.example`, used in sign in redirects | the request's host |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign in | |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | GitHub sign in | |
@@ -184,6 +185,14 @@ Settings go in `.env` next to `docker-compose.yml`. Run `docker compose up -d` a
 | `TZ` | The time zone auto-update schedules run in, like `Australia/Sydney` | `UTC` |
 | `UPDATE_CHECK_INTERVAL` | Minutes between checks for newer bridge images and commits | `360` |
 | `DEVELOPER_SIGN_IN` | `true` lets anyone sign in with just a name. Only for trying it out | `false` |
+
+### IPv6 and domain names
+
+The manager listens on every IPv4 and IPv6 address the server has, so it can be opened by an IPv6 address, like `http://[2406:db8::10]:8540`, or by a domain name that only has an IPv6 (AAAA) record. A server with IPv6 turned off gets IPv4 only. Set `SG_SERVER_HOST` to listen on one address instead.
+
+- **Use a stable address.** Servers often have both a temporary IPv6 address, which changes every day or so, and a stable one. `ip -6 addr show scope global` marks the temporary ones `temporary`. Point the domain at the other one.
+- **Every IPv6 address is public.** Whether the internet can reach the manager is up to your router's firewall, which blocks incoming IPv6 connections by default on most home routers. Keep it that way unless you put the manager behind HTTPS. Without HTTPS, passwords cross the network in the clear, and the manager controls Docker, which is the same as root on the server.
+- **Sign in providers need the domain.** Google and Microsoft refuse plain IP addresses as redirect addresses, but accept a domain over HTTPS. Set `PUBLIC_URL` to the address people open, like `https://matter.home.example`.
 
 ### Signing in with the server's accounts
 

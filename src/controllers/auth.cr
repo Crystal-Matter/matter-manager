@@ -98,7 +98,7 @@ class App::Auth < App::Base
       raise Forbidden.new("signing in with server accounts isn't available: #{problem}")
     end
     username = credentials.username.strip
-    keys = ["ip:#{client_ip}", "user:#{username.downcase}"]
+    keys = ["ip:#{Auth.throttle_address(client_ip)}", "user:#{username.downcase}"]
     if wait = LocalAccounts::Throttle.wait(keys)
       raise TooManyRequests.new("too many attempts, try again in #{(wait.total_minutes.ceil).to_i} minutes")
     end
@@ -169,6 +169,21 @@ class App::Auth < App::Base
   @[AC::Route::POST("/sign_out", status_code: HTTP::Status::NO_CONTENT)]
   def sign_out : Nil
     session.delete("user_id")
+  end
+
+  # The address sign in attempts are counted against. An IPv6 network hands out a
+  # whole /64 to each home, so it counts as one address. IPv4 clients reach a
+  # server listening on `::` as `::ffff:a.b.c.d`, the IPv4 address is used.
+  def self.throttle_address(address : String) : String
+    address = address.split(',').first.strip.lchop('[').split(']').first.split('%').first
+    return address.lchop("::ffff:") if address.starts_with?("::ffff:") && address.count('.') == 3
+    return address unless address.includes?(':') && Socket::IPAddress.valid_v6?(address)
+
+    head, gap, tail = address.partition("::")
+    head_words = head.split(':', remove_empty: true)
+    tail_words = tail.split(':', remove_empty: true)
+    words = gap.empty? ? head_words : head_words + Array.new(8 - head_words.size - tail_words.size, "0") + tail_words
+    "#{words.first(4).join(':', &.to_i(16).to_s(16))}::/64"
   end
 
   private def callback_url(provider : String) : String

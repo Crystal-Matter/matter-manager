@@ -22,6 +22,8 @@ services:
       MATTER_UID: "${MATTER_UID:-1000}"
       MATTER_GID: "${MATTER_GID:-1000}"
       SG_SERVER_PORT: "${MANAGER_PORT:-8540}"
+      # empty listens on every IPv4 and IPv6 address
+      SG_SERVER_HOST: "${SG_SERVER_HOST:-}"
       LOG_LEVEL: "${LOG_LEVEL:-info}"
       # sign in with the server's user accounts, read from its /etc below
       LOCAL_SIGN_IN: "${LOCAL_SIGN_IN:-true}"

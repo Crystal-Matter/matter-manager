@@ -1,4 +1,5 @@
 require "action-controller/logger"
+require "socket"
 
 module App
   NAME = "matter-manager"
@@ -9,11 +10,20 @@ module App
   Log         = ::Log.for(NAME)
   LOG_BACKEND = ActionController.default_backend
 
+  # Every address on the server: `::` takes IPv6 and IPv4 connections on Linux,
+  # `0.0.0.0` only IPv4, for hosts with IPv6 turned off
+  def self.any_address : String
+    TCPServer.new("::", 0).close
+    "::"
+  rescue Socket::Error
+    "0.0.0.0"
+  end
+
   ENVIRONMENT   = ENV["SG_ENV"]? || "development"
   IS_PRODUCTION = ENVIRONMENT == "production"
 
   DEFAULT_PORT         = (ENV["SG_SERVER_PORT"]? || 8540).to_i
-  DEFAULT_HOST         = ENV["SG_SERVER_HOST"]? || "0.0.0.0"
+  DEFAULT_HOST         = ENV["SG_SERVER_HOST"]?.presence || App.any_address
   DEFAULT_THREAD_COUNT = (ENV["SG_WORKER_COUNT"]? || 1).to_i
 
   STATIC_FILE_PATH = ENV["PUBLIC_WWW_PATH"]? || "./www"
