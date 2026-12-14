@@ -13,6 +13,25 @@ abstract class App::Base < ActionController::Base
   class TooManyRequests < Exception
   end
 
+  # The client's address. ActionController's version cuts the connection's
+  # address at the first colon, which leaves "[" of an IPv6 address. Proxy
+  # headers come first, as there.
+  def client_ip : String
+    @client_address ||= begin
+      forwarded = request.headers["X-Forwarded-For"]? || request.headers["X-Real-IP"]?
+      forwarded.try(&.split(',').first.strip.presence) || App::Base.connection_address(request.remote_address)
+    end
+  end
+
+  # An address IPv4 clients reach a server listening on `::` by is given as IPv4
+  def self.connection_address(address : Socket::Address?) : String
+    return "127.0.0.1" unless ip = address.as?(Socket::IPAddress)
+    mapped = ip.address.lchop("::ffff:")
+    mapped.count('.') == 3 ? mapped : ip.address
+  end
+
+  @client_address : String?
+
   # This makes it simple to match client requests with server side logs.
   @[AC::Route::Filter(:before_action)]
   def set_request_id

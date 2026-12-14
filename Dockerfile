@@ -83,7 +83,6 @@ COPY cards/ /app/cards/
 COPY docs/ /app/docs/
 
 ENV SG_ENV=production \
-    SG_SERVER_HOST=0.0.0.0 \
     SG_SERVER_PORT=8540 \
     MANAGER_HOME=/opt/matter-manager \
     HOME=/tmp \

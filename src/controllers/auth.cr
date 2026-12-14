@@ -175,7 +175,7 @@ class App::Auth < App::Base
   # whole /64 to each home, so it counts as one address. IPv4 clients reach a
   # server listening on `::` as `::ffff:a.b.c.d`, the IPv4 address is used.
   def self.throttle_address(address : String) : String
-    address = address.split(',').first.strip.lchop('[').split(']').first.split('%').first
+    address = address.split(',').first?.to_s.strip.lchop('[').split(']').first?.to_s.split('%').first?.to_s
     return address.lchop("::ffff:") if address.starts_with?("::ffff:") && address.count('.') == 3
     return address unless address.includes?(':') && Socket::IPAddress.valid_v6?(address)
 

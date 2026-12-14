@@ -123,5 +123,15 @@ describe App::Auth do
     App::Auth.throttle_address("::1").should eq "0:0:0:0::/64"
     App::Auth.throttle_address("2406:2d40:4456:1600::5, 10.0.0.1").should eq "2406:2d40:4456:1600::/64"
     App::Auth.throttle_address("not an address").should eq "not an address"
+    App::Auth.throttle_address("").should eq ""
+  end
+end
+
+describe App::Base do
+  it "reads IPv4 and IPv6 client addresses from the connection" do
+    App::Base.connection_address(Socket::IPAddress.new("192.168.4.20", 5000)).should eq "192.168.4.20"
+    App::Base.connection_address(Socket::IPAddress.new("::ffff:192.168.4.20", 5000)).should eq "192.168.4.20"
+    App::Base.connection_address(Socket::IPAddress.new("2406:2d40:4456:1600::5", 5000)).should eq "2406:2d40:4456:1600::5"
+    App::Base.connection_address(nil).should eq "127.0.0.1"
   end
 end
