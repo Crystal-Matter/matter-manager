@@ -23,6 +23,10 @@ module App
     FIRST_UID =  1000
     LAST_UID  = 65533
 
+    # Linux user names are at most 32 characters, and nobody types a 1 KB password
+    MAXIMUM_USERNAME =   64
+    MAXIMUM_PASSWORD = 1024
+
     record Account, name : String, uid : Int32, gid : Int32, full_name : String, shell : String
 
     # where the host's passwd, shadow and group files are
@@ -53,6 +57,7 @@ module App
     def self.authenticate(username : String, password : String) : Account?
       username = username.strip
       return if username.empty? || password.empty? || password.includes?('\0') || username.includes?(':')
+      return if username.size > MAXIMUM_USERNAME || password.bytesize > MAXIMUM_PASSWORD
       account = find(username)
       hash = account && allowed?(account) ? shadow_hash(account.name) : nil
       unless account && hash
@@ -134,8 +139,34 @@ module App
       FAILURES = 5
       WINDOW   = 15.minutes
 
+      # the most addresses and usernames counted at once. Past it, new ones wait,
+      # so guessing with made up usernames can't use up the server's memory
+      MAXIMUM_KEYS = 20_000
+
       @@failures = {} of String => Array(Time)
       @@lock = Mutex.new
+
+      # Counts an attempt against `keys` before the password is checked, so
+      # attempts made at the same time can't all get through. Returns how long
+      # until they may try again, nil when this attempt may go ahead. A sign in
+      # that works clears them with `succeeded`.
+      def self.attempt(keys : Array(String)) : Time::Span?
+        now = Time.utc
+        @@lock.synchronize do
+          waits = keys.compact_map do |key|
+            recent = (@@failures[key]? || [] of Time).select { |time| now - time < WINDOW }
+            recent.empty? ? @@failures.delete(key) : (@@failures[key] = recent)
+            WINDOW - (now - recent.first) if recent.size >= FAILURES
+          end
+          next waits.max if waits.max?
+          if @@failures.size + keys.size > MAXIMUM_KEYS
+            @@failures.reject! { |_key, times| times.all? { |time| now - time >= WINDOW } }
+            next WINDOW if @@failures.size + keys.size > MAXIMUM_KEYS && keys.any? { |key| !@@failures.has_key?(key) }
+          end
+          keys.each { |key| (@@failures[key] ||= [] of Time) << now }
+          nil
+        end
+      end
 
       # how long until `keys` may try again, nil when they may now
       def self.wait(keys : Array(String)) : Time::Span?

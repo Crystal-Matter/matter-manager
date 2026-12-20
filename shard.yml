@@ -23,6 +23,8 @@ dependencies:
   tasker:
     github: spider-gazelle/tasker
     version: ~> 3.1
+  crystal-two-factor-auth:
+    github: stakach/crystal-two-factor-auth
 
 development_dependencies:
   ameba:

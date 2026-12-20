@@ -47,6 +47,18 @@ module App
           value TEXT NOT NULL
         )
         SQL
+      # optional two-factor sign in, see `TwoFactor`. `recovery` is a JSON array of
+      # the digests of unused recovery codes
+      <<-SQL,
+        CREATE TABLE IF NOT EXISTS two_factor (
+          user_id INTEGER PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+          secret TEXT NOT NULL,
+          enabled INTEGER NOT NULL DEFAULT 0,
+          last_step INTEGER NOT NULL DEFAULT 0,
+          recovery TEXT NOT NULL DEFAULT '[]',
+          created_at INTEGER NOT NULL
+        )
+        SQL
     ]
 
     @@db : DB::Database? = nil

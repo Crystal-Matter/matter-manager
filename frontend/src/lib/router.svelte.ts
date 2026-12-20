@@ -1,7 +1,7 @@
 // Hash routes, so the server only needs to serve index.html at /
 
 export interface Route {
-  name: "bridges" | "bridge" | "add" | "people" | "tokens" | "updates" | "backups" | "sign-in" | "not-found";
+  name: "bridges" | "bridge" | "add" | "people" | "tokens" | "two-factor" | "updates" | "backups" | "sign-in" | "not-found";
   params: Record<string, string>;
   query: URLSearchParams;
 }
@@ -20,6 +20,7 @@ function parse(): Route {
   if (parts[0] === "backups") return { name: "backups", params: {}, query };
   if (parts[0] === "people") return { name: "people", params: {}, query };
   if (parts[0] === "tokens") return { name: "tokens", params: {}, query };
+  if (parts[0] === "two-factor") return { name: "two-factor", params: {}, query };
   if (parts[0] === "sign-in") return { name: "sign-in", params: {}, query };
   return { name: "not-found", params: {}, query };
 }

@@ -5,6 +5,8 @@ export class ApiError extends Error {
     message: string,
     readonly status: number,
     readonly problems: string[] = [],
+    // signing in needs the code from the person's authenticator app
+    readonly twoFactor = false,
   ) {
     super(message);
   }
@@ -21,7 +23,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   const text = await response.text();
   const data = text ? JSON.parse(text) : undefined;
   if (!response.ok) {
-    throw new ApiError(data?.error ?? `${method} ${path} failed (${response.status})`, response.status, data?.problems ?? []);
+    throw new ApiError(data?.error ?? `${method} ${path} failed (${response.status})`, response.status, data?.problems ?? [], data?.two_factor === true);
   }
   return data as T;
 }

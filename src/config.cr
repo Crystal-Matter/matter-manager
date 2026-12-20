@@ -27,8 +27,42 @@ module App
   filter_params = ["password", "bearer_token", "code", "state", "secret"]
   keeps_headers = ["X-Request-ID"]
 
+  # Headers that tell browsers to keep other sites away from the web app
+  class SecurityHeaders
+    include HTTP::Handler
+
+    # the web app loads its own scripts and styles only. Svelte sets inline
+    # styles, and people's pictures come from their sign in provider
+    POLICY = [
+      "default-src 'self'",
+      "img-src 'self' data: https:",
+      "style-src 'self' 'unsafe-inline'",
+      "connect-src 'self'",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+      "frame-ancestors 'none'",
+    ].join("; ")
+
+    HTTPS = PUBLIC_URL.try(&.starts_with?("https://")) || false
+
+    def call(context : HTTP::Server::Context)
+      headers = context.response.headers
+      headers["X-Content-Type-Options"] = "nosniff"
+      headers["X-Frame-Options"] = "DENY"
+      headers["Referrer-Policy"] = "same-origin"
+      headers["Cross-Origin-Opener-Policy"] = "same-origin"
+      headers["Strict-Transport-Security"] = "max-age=31536000" if HTTPS
+      # the card previewer of development builds runs inline scripts
+      preview = !MCP_PREVIEW_PATH.empty? && context.request.path.starts_with?(MCP_PREVIEW_PATH)
+      headers["Content-Security-Policy"] = POLICY unless preview
+      call_next(context)
+    end
+  end
+
   # Add handlers that should run before your application
   ActionController::Server.before(
+    SecurityHeaders.new,
     ActionController::ErrorHandler.new(running_in_production?, keeps_headers),
     ActionController::LogHandler.new(filter_params),
     HTTP::CompressHandler.new
@@ -59,7 +93,7 @@ module App
     mcp.ui_meta = ActionController::MCPServer::UIMeta.new(prefers_border: true)
 
     # MCP clients authenticate with a personal access token, created in the web app
-    mcp.auth_probe = "/api/users/current"
+    mcp.auth_probe = "/api/users/access"
   end
 
   # The session secret is generated on first start unless one is configured
@@ -75,9 +109,14 @@ module App
     secret
   end
 
+  if DEVELOPER_SIGN_IN
+    Log.warn { "DEVELOPER_SIGN_IN is on: anyone who can reach the manager can sign in as anyone, with just a name. Turn it off before others can reach it" }
+  end
+
   ActionController::Session.configure do |settings|
     settings.key = COOKIE_SESSION_KEY
     settings.secret = session_secret
+    settings.max_age = SESSION_LIFETIME.total_seconds.to_i
     # the manager is usually opened over plain HTTP on the local network
     settings.secure = PUBLIC_URL.try(&.starts_with?("https://")) || false
   end

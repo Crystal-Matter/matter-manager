@@ -514,7 +514,7 @@ module App
     # The QR code as SVG. It has a viewBox so it scales to whatever box it's shown
     # in (a fixed width and height get cropped), and the four module quiet zone
     # that scanners need around the code.
-    def self.qr_svg(payload : String) : String
+    def self.qr_svg(payload : String, label : String = "Matter pairing QR code") : String
       qr = QRCode.new(payload, level: :m)
       count = qr.module_count
       quiet = 4
@@ -526,7 +526,7 @@ module App
           end
         end
       end
-      %(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 #{size} #{size}" shape-rendering="crispEdges" role="img" aria-label="Matter pairing QR code">) +
+      %(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 #{size} #{size}" shape-rendering="crispEdges" role="img" aria-label="#{label}">) +
         %(<rect width="#{size}" height="#{size}" fill="#fff"/><path d="#{path}" fill="#000"/></svg>)
     end
 

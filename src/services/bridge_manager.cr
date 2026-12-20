@@ -90,7 +90,11 @@ module App
     # started, it usually needs configuring first.
     def install(repository : String, branch : String? = nil) : Bridge
       url = BridgeManager.repository_url(repository)
-      branch = branch.presence
+      branch = branch.try(&.strip).presence
+      # git would read a branch that starts with a dash as one of its options
+      if branch && !branch.matches?(/\A[\w.\/+@][\w.\/+@-]*\z/)
+        raise ArgumentError.new("#{branch} isn't a branch or tag name")
+      end
       @install_lock.synchronize do
         if existing = BridgeRecord.find_by_repository?(url)
           raise Conflict.new("#{url} is already installed as #{existing.id}")

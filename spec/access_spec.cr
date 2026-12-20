@@ -7,9 +7,30 @@ module App
     admin, admin_token = FIRST_ADMIN
     viewer, viewer_token = SpecSupport.user("second")
 
-    it "makes the first person to sign in the admin" do
+    it "makes the first person to sign in the admin, and everyone after them wait" do
       admin.role.should eq User::Role::Admin
-      viewer.role.should eq User::Role::Viewer
+      newcomer, _token = SpecSupport.user("newcomer", nil)
+      newcomer.role.should eq User::Role::Pending
+    end
+
+    it "shows pending people nothing until an admin lets them in" do
+      newcomer, token = SpecSupport.user("waiting", nil)
+      headers = SpecSupport.headers(token)
+      current = client.get("/api/users/current", headers: headers)
+      current.status_code.should eq 200
+      JSON.parse(current.body)["role"].should eq "pending"
+      {"/api/bridges", "/api/updates", "/api/backups", "/api/tokens", "/api/guide/manifest", "/api/users"}.each do |path|
+        client.get(path, headers: headers).status_code.should eq 403
+      end
+
+      admin_headers = SpecSupport.headers(admin_token)
+      client.patch("/api/users/#{newcomer.id}", headers: admin_headers, body: {role: "viewer"}.to_json).status_code.should eq 200
+      client.get("/api/bridges", headers: headers).status_code.should eq 200
+      client.patch("/api/users/#{newcomer.id}", headers: admin_headers, body: {role: "pending"}.to_json).status_code.should eq 200
+      client.get("/api/bridges", headers: headers).status_code.should eq 403
+      # MCP clients are let in by this route
+      client.get("/api/users/access", headers: headers).status_code.should eq 403
+      client.get("/api/users/access", headers: admin_headers).status_code.should eq 204
     end
 
     it "requires signing in" do
@@ -57,7 +78,7 @@ module App
       response = client.post("/auth/developer", headers: SpecSupport.headers, body: {name: "Dev"}.to_json)
       response.status_code.should eq 200
       response.headers["Set-Cookie"]?.should_not be_nil
-      JSON.parse(response.body)["role"].should eq "viewer"
+      JSON.parse(response.body)["role"].should eq "pending"
     end
   end
 end

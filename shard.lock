@@ -28,6 +28,14 @@ shards:
     git: https://github.com/kostya/cron_parser.git
     version: 0.4.0
 
+  crystal-base32:
+    git: https://github.com/sushichain/crystal-base32.git
+    version: 0.1.4
+
+  crystal-two-factor-auth:
+    git: https://github.com/stakach/crystal-two-factor-auth.git
+    version: 0.1.2+git.commit.afb809e7261837f5ac3cf6758bc06d8fc8c9e4eb
+
   db:
     git: https://github.com/crystal-lang/crystal-db.git
     version: 0.15.0

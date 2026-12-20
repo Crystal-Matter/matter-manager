@@ -8,6 +8,7 @@ module App
   thread_count = DEFAULT_THREAD_COUNT
   docs = nil
   docs_file = nil
+  reset_two_factor = nil
 
   # Command line options
   OptionParser.parse(ARGV.dup) do |parser|
@@ -58,6 +59,10 @@ module App
       exit 0
     end
 
+    parser.on("--reset-two-factor=USER", "Turns two-factor sign in off for a person, by username, name or email") do |user|
+      reset_two_factor = user
+    end
+
     parser.on("-h", "--help", "Show this help") do
       puts parser
       exit 0
@@ -84,6 +89,21 @@ App::StagedRestore.apply
 require "./config"
 
 module App
+  # for an admin who lost their phone and their recovery codes:
+  # docker exec matter-manager matter-manager --reset-two-factor=steve
+  if person = reset_two_factor
+    Database.connect
+    wanted = person.strip.downcase
+    matches = User.all.select { |user| [user.uid, user.name, user.email].compact.any?(&.downcase.==(wanted)) }
+    puts "nobody has signed in as #{person}" if matches.empty?
+    matches.each do |user|
+      was_on = TwoFactor.disable(user.id)
+      puts "#{user.name} (#{user.provider}): two-factor sign in #{was_on ? "is now off" : "wasn't on"}"
+    end
+    Database.close
+    exit matches.empty? ? 1 : 0
+  end
+
   server = ActionController::Server.new(port, host)
 
   # The database, Matter controller and the installed bridges

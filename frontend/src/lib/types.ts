@@ -1,6 +1,6 @@
 // Shapes returned by the matter-manager API
 
-export type Role = "admin" | "viewer";
+export type Role = "admin" | "viewer" | "pending";
 
 export interface User {
   id: number;
@@ -12,6 +12,8 @@ export interface User {
   role: Role;
   created_at: number;
   last_seen_at: number;
+  // asked for a code from their authenticator app at sign in
+  two_factor: boolean;
 }
 
 export interface ApiToken {

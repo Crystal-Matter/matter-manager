@@ -15,6 +15,11 @@ class AppState {
   // true while the manager updates itself, the page reloads when it's back
   #restarting = false;
 
+  // signed in, but waiting for an admin to let them in
+  get pending(): boolean {
+    return this.user?.role === "pending";
+  }
+
   get admin(): boolean {
     return this.user?.role === "admin";
   }
@@ -31,6 +36,8 @@ class AppState {
   async load(): Promise<void> {
     try {
       this.user = await api.get<User>("/api/users/current");
+      // nothing else answers until an admin lets them in
+      if (this.user.role === "pending") return;
       const bridges = await api.get<BridgeStatus[]>("/api/bridges");
       this.bridges = Object.fromEntries(bridges.map((bridge) => [bridge.id, bridge]));
       this.updates = await api.get<UpdatesState>("/api/updates");

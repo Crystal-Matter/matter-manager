@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api } from "../lib/api";
+  import { api, ApiError } from "../lib/api";
   import { app } from "../lib/state.svelte";
   import { router } from "../lib/router.svelte";
 
@@ -18,6 +18,52 @@
   let password = $state("");
   let signingIn = $state(false);
   let error = $state(router.route.query.get("error"));
+  // which sign in is waiting for the code from an authenticator app. A provider
+  // sends people back here for it, with two_factor in the address
+  let challenge = $state<"local" | "developer" | "provider" | null>(router.route.query.has("two_factor") ? "provider" : null);
+  let code = $state("");
+
+  async function finish() {
+    password = "";
+    code = "";
+    // load first, so the bridges page doesn't show an empty list while it loads
+    await app.load();
+    location.hash = "#/";
+  }
+
+  // true when the password was right and the code is asked for next
+  function needsCode(failure: unknown, kind: "local" | "developer"): boolean {
+    if (!(failure instanceof ApiError && failure.twoFactor)) return false;
+    challenge = kind;
+    code = "";
+    return true;
+  }
+
+  async function submitCode(event: SubmitEvent) {
+    event.preventDefault();
+    signingIn = true;
+    error = null;
+    try {
+      if (challenge === "local") await api.post("/auth/local", { username, password, code });
+      else if (challenge === "developer") await api.post("/auth/developer", { name: developerName, code });
+      else await api.post("/auth/two_factor", { code });
+      challenge = null;
+      await finish();
+    } catch (failure) {
+      error = (failure as Error).message;
+      code = "";
+    } finally {
+      signingIn = false;
+    }
+  }
+
+  function startOver() {
+    challenge = null;
+    password = "";
+    code = "";
+    error = null;
+    location.hash = "#/sign-in";
+  }
 
   onMount(async () => {
     options = await api.get<Options>("/auth/providers");
@@ -29,11 +75,9 @@
     error = null;
     try {
       await api.post("/auth/local", { username, password });
-      password = "";
-      // load first, so the bridges page doesn't show an empty list while it loads
-      await app.load();
-      location.hash = "#/";
+      await finish();
     } catch (failure) {
+      if (needsCode(failure, "local")) return;
       error = (failure as Error).message;
       password = "";
     } finally {
@@ -45,10 +89,9 @@
     event.preventDefault();
     try {
       await api.post("/auth/developer", { name: developerName });
-      // load first, so the bridges page doesn't show an empty list while it loads
-      await app.load();
-      location.hash = "#/";
+      await finish();
     } catch (failure) {
+      if (needsCode(failure, "developer")) return;
       error = (failure as Error).message;
     }
   }
@@ -70,9 +113,20 @@
       <div class="notice error">{error}</div>
     {/if}
 
-    {#if options}
+    {#if challenge}
+      <form class="local" onsubmit={submitCode}>
+        <label class="field">
+          <span>Code from your authenticator app</span>
+          <!-- svelte-ignore a11y_autofocus -->
+          <input class="mono code" bind:value={code} autocomplete="one-time-code" autocapitalize="none" spellcheck="false" placeholder="000000" required autofocus />
+        </label>
+        <button class="primary" type="submit" disabled={signingIn}>{signingIn ? "Signing in" : "Sign in"}</button>
+        <button class="quiet" type="button" onclick={startOver}>Start over</button>
+        <p class="hint">Lost your phone? Enter one of your recovery codes instead</p>
+      </form>
+    {:else if options}
       {#if options.first_user}
-        <div class="notice">Nobody has signed in yet. The first person to sign in becomes the admin, everyone after them can view until an admin changes their role</div>
+        <div class="notice">Nobody has signed in yet. The first person to sign in becomes the admin, everyone after them waits for an admin to let them in</div>
       {/if}
 
       {#if options.local && !options.local_problem}
@@ -175,6 +229,11 @@
 
   .local button {
     height: 40px;
+  }
+
+  .code {
+    font-size: 16px;
+    letter-spacing: 0.08em;
   }
 
   .or {

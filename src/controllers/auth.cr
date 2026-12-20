@@ -3,8 +3,8 @@ require "multi_auth/providers/generic_oauth2"
 require "random/secure"
 
 # Signing in with an account on the server, or with Google, GitHub or Microsoft.
-# The first person to sign in becomes the admin, everyone after them can view
-# until an admin changes their role.
+# The first person to sign in becomes the admin, everyone after them waits for
+# an admin to let them in.
 @[AC::MCP(hide: true)]
 class App::Auth < App::Base
   base "/auth"
@@ -85,34 +85,40 @@ class App::Auth < App::Base
     include JSON::Serializable
     getter username : String
     getter password : String
+    # from the person's authenticator app, or a recovery code, when they've set up
+    # two-factor sign in. Without it the answer is a 401 with `two_factor: true`
+    getter code : String? = nil
 
-    def initialize(@username, @password)
+    def initialize(@username, @password, @code = nil)
     end
   end
 
   # signs in with a user account on the server and its password
-  @[AC::Route::POST("/local", body: :credentials)]
+  @[AC::Route::POST("/local", body: :credentials, max_body_bytes: 4096)]
   def local(credentials : Credentials) : User
     raise Forbidden.new("signing in with server accounts is turned off") unless LOCAL_SIGN_IN
     if problem = LocalAccounts.problem
       raise Forbidden.new("signing in with server accounts isn't available: #{problem}")
     end
     username = credentials.username.strip
+    # longer than any account's name or password, and hashing isn't free
+    if username.size > LocalAccounts::MAXIMUM_USERNAME || credentials.password.bytesize > LocalAccounts::MAXIMUM_PASSWORD
+      raise Unauthorized.new("the username or password isn't right")
+    end
     keys = ["ip:#{Auth.throttle_address(client_ip)}", "user:#{username.downcase}"]
-    if wait = LocalAccounts::Throttle.wait(keys)
+    # counted before the password is checked, so attempts made at once can't all get through
+    if wait = LocalAccounts::Throttle.attempt(keys)
       raise TooManyRequests.new("too many attempts, try again in #{(wait.total_minutes.ceil).to_i} minutes")
     end
 
     account = LocalAccounts.authenticate(username, credentials.password)
     unless account
-      LocalAccounts::Throttle.failed(keys)
       Log.warn { "server account sign in failed for #{username.inspect} from #{client_ip}" }
       raise Unauthorized.new("the username or password isn't right")
     end
+    check_two_factor("local", account.name, credentials.code)
     LocalAccounts::Throttle.succeeded(keys)
-    user = User.sign_in("local", account.name, account.full_name, nil, nil)
-    session["user_id"] = user.id
-    user
+    start_session User.sign_in("local", account.name, account.full_name, nil, nil)
   end
 
   # starts signing in with a provider
@@ -142,33 +148,95 @@ class App::Auth < App::Base
     params = request.query_params.to_h
     oauth_user = MultiAuth.make(provider, callback_url(provider)).user(params)
     name = oauth_user.name.presence || oauth_user.nickname.presence || oauth_user.email.presence || "#{PROVIDER_NAMES[provider]? || provider} user"
-    user = User.sign_in(provider, oauth_user.uid, name, oauth_user.email, oauth_user.image)
-    session["user_id"] = user.id
+    existing = User.find_by?(provider, oauth_user.uid)
+    if existing && existing.two_factor?
+      # not signed in yet: the sign in page asks for the code, then `two_factor`
+      session.clear
+      session["two_factor_user"] = existing.id
+      session["two_factor_at"] = Time.utc.to_unix
+      redirect_to "/#/sign-in?two_factor=1"
+      return
+    end
+    start_session User.sign_in(provider, oauth_user.uid, name, oauth_user.email, oauth_user.image)
     redirect_to "/"
+  end
+
+  # how long there is to enter the code after signing in with a provider
+  TWO_FACTOR_WINDOW = 5.minutes
+
+  struct TwoFactorCode
+    include JSON::Serializable
+    getter code : String
+
+    def initialize(@code)
+    end
+  end
+
+  # finishes signing in with a provider, with the code from the person's
+  # authenticator app or a recovery code
+  @[AC::Route::POST("/two_factor", body: :answer, max_body_bytes: 4096)]
+  def two_factor(answer : TwoFactorCode) : User
+    id = session["two_factor_user"]?.as?(Int64)
+    started = session["two_factor_at"]?.as?(Int64)
+    unless id && started && Time.utc.to_unix - started <= TWO_FACTOR_WINDOW.total_seconds
+      session.clear
+      raise Unauthorized.new("that took too long, sign in again")
+    end
+    user = User.find?(id) || raise Unauthorized.new("sign in again")
+    keys = ["ip:#{Auth.throttle_address(client_ip)}", "2fa:#{id}"]
+    if wait = LocalAccounts::Throttle.attempt(keys)
+      raise TooManyRequests.new("too many attempts, try again in #{(wait.total_minutes.ceil).to_i} minutes")
+    end
+    unless TwoFactor.verify(id, answer.code)
+      Log.warn { "two-factor code refused for #{user.name.inspect} from #{client_ip}" }
+      raise Unauthorized.new("that code isn't right")
+    end
+    LocalAccounts::Throttle.succeeded(keys)
+    start_session User.sign_in(user.provider, user.uid, user.name, user.email, user.image)
+  end
+
+  # Raises unless the person's second factor checks out, when they've set one up.
+  # Called once their password is known to be right.
+  private def check_two_factor(provider : String, uid : String, code : String?) : Nil
+    user = User.find_by?(provider, uid) || return
+    return unless user.two_factor?
+    code = code.try(&.strip.presence) || raise TwoFactorRequired.new("enter the code from your authenticator app")
+    keys = ["2fa:#{user.id}"]
+    if wait = LocalAccounts::Throttle.attempt(keys)
+      raise TooManyRequests.new("too many attempts, try again in #{(wait.total_minutes.ceil).to_i} minutes")
+    end
+    unless TwoFactor.verify(user.id, code)
+      Log.warn { "two-factor code refused for #{user.name.inspect} from #{client_ip}" }
+      raise Unauthorized.new("that code isn't right")
+    end
+    LocalAccounts::Throttle.succeeded(keys)
   end
 
   struct DeveloperSignIn
     include JSON::Serializable
     getter name : String
+    getter code : String? = nil
 
-    def initialize(@name)
+    def initialize(@name, @code = nil)
     end
   end
 
   # signs in without a provider, only when DEVELOPER_SIGN_IN=true
-  @[AC::Route::POST("/developer", body: :details)]
+  @[AC::Route::POST("/developer", body: :details, max_body_bytes: 4096)]
   def developer(details : DeveloperSignIn) : User
     raise Forbidden.new("developer sign in is disabled") unless DEVELOPER_SIGN_IN
     name = details.name.strip.presence || raise ArgumentError.new("a name is required")
-    user = User.sign_in("developer", name.downcase, name, nil, nil)
-    session["user_id"] = user.id
-    user
+    check_two_factor("developer", name.downcase, details.code)
+    start_session User.sign_in("developer", name.downcase, name, nil, nil)
   end
 
-  # signs out
+  # signs out, everywhere the person is signed in. API tokens keep working
   @[AC::Route::POST("/sign_out", status_code: HTTP::Status::NO_CONTENT)]
   def sign_out : Nil
-    session.delete("user_id")
+    if request.headers["Authorization"]?.nil? && (user = current_user)
+      User.end_sessions(user.id)
+    end
+    session.clear
   end
 
   # The address sign in attempts are counted against. An IPv6 network hands out a

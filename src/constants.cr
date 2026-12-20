@@ -81,6 +81,14 @@ module App
   # When unset they're built from the request's Host header
   PUBLIC_URL = ENV["PUBLIC_URL"]?.presence.try(&.rchop('/'))
 
+  # Reverse proxies whose X-Forwarded-For, X-Forwarded-Host and X-Real-IP headers
+  # are believed: addresses or CIDR ranges. Only a proxy on the server itself by
+  # default, the headers are ignored from every other address
+  TRUSTED_PROXIES = ENV["TRUSTED_PROXIES"]?.presence || "127.0.0.1, ::1"
+
+  # How long a browser stays signed in
+  SESSION_LIFETIME = (ENV["SESSION_DAYS"]?.presence || "30").to_i.clamp(1, 365).days
+
   # Signing in with the server's own user accounts, on unless set to false
   LOCAL_SIGN_IN = ENV["LOCAL_SIGN_IN"]? != "false"
 

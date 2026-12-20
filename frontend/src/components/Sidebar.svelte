@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Server, Plus, Users, KeyRound, LogOut, Download, Archive } from "@lucide/svelte";
+  import { Server, Plus, Users, KeyRound, LogOut, Download, Archive, ShieldCheck } from "@lucide/svelte";
   import { app } from "../lib/state.svelte";
   import { router, bridgePath } from "../lib/router.svelte";
   import { bridgeLamp } from "../lib/format";
@@ -58,6 +58,10 @@
     <a class="row" class:active={route.name === "tokens"} href="#/tokens">
       <KeyRound size={16} strokeWidth={1.5} />
       <span>Tokens and MCP</span>
+    </a>
+    <a class="row" class:active={route.name === "two-factor"} href="#/two-factor">
+      <ShieldCheck size={16} strokeWidth={1.5} />
+      <span>Two-factor sign in</span>
     </a>
   </div>
 

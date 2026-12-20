@@ -9,6 +9,7 @@
   import AddBridge from "./pages/AddBridge.svelte";
   import People from "./pages/People.svelte";
   import Tokens from "./pages/Tokens.svelte";
+  import TwoFactor from "./pages/TwoFactor.svelte";
   import Updates from "./pages/Updates.svelte";
   import Backups from "./pages/Backups.svelte";
 
@@ -25,6 +26,17 @@
   <main class="centre"><span class="meta">Loading</span></main>
 {:else if !app.user || router.route.name === "sign-in"}
   <SignIn />
+{:else if app.pending}
+  <main class="centre">
+    <div class="waiting">
+      <h1>Waiting for an admin</h1>
+      <p class="secondary">You're signed in as {app.user?.name}. An admin needs to let you in under People before you can see anything here</p>
+      <div class="actions">
+        <button onclick={() => location.reload()}>Check again</button>
+        <button class="quiet" onclick={() => app.signOut()}>Sign out</button>
+      </div>
+    </div>
+  </main>
 {:else}
   <div class="shell">
     <Sidebar />
@@ -41,6 +53,8 @@
             <People />
           {:else if router.route.name === "tokens"}
             <Tokens />
+          {:else if router.route.name === "two-factor"}
+            <TwoFactor />
           {:else if router.route.name === "updates"}
             <Updates />
           {:else if router.route.name === "backups"}
@@ -81,6 +95,18 @@
 
   .link {
     color: var(--accent-ink);
+  }
+
+  .waiting {
+    display: grid;
+    gap: 12px;
+    max-width: 420px;
+  }
+
+  .actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
   }
 
   @media (max-width: 860px) {

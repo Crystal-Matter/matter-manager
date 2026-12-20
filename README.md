@@ -85,7 +85,7 @@ See [Configuration](#configuration) for the other settings `.env` can hold.
 
 ### 3. Sign in and add a bridge
 
-1. Open `http://<server>:8540` and sign in with your username and password on the server. The first person to sign in becomes the admin. Everyone after that can only view until an admin changes their role under People.
+1. Open `http://<server>:8540` and sign in with your username and password on the server. The first person to sign in becomes the admin. Everyone after that sees nothing until an admin makes them a viewer or an admin under People.
 2. Choose **Add a bridge** and enter its repository, like `Crystal-Matter/daikin_ac-matter`.
 3. Fill in its settings, then **Start** it. The manager pairs with the bridge by itself.
 4. Open **Pairing**, then scan the QR code in the Home app: **+**, **Add Accessory**.
@@ -178,7 +178,9 @@ Settings go in `.env` next to `docker-compose.yml`. Run `docker compose up -d` a
 | `MATTER_UID`, `MATTER_GID` | The user the manager and its bridges run as | `1000` |
 | `MANAGER_PORT` | The web UI and API port | `8540` |
 | `SG_SERVER_HOST` | One address to listen on, like `192.168.4.47` | every IPv4 and IPv6 address |
-| `PUBLIC_URL` | The address people open, like `https://matter.home.example`, used in sign in redirects | the request's host |
+| `PUBLIC_URL` | The address people open, like `https://matter.home.example`, used in sign in redirects. An `https` address makes session cookies secure and turns on HSTS | the request's host |
+| `TRUSTED_PROXIES` | Reverse proxies whose `X-Forwarded-For` and `X-Forwarded-Host` headers are believed, as addresses or CIDR ranges like `172.18.0.0/16` | `127.0.0.1, ::1`, a proxy on the server itself |
+| `SESSION_DAYS` | Days a browser stays signed in | `30` |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign in | |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | GitHub sign in | |
 | `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, `MICROSOFT_TENANT` | Microsoft sign in, `common` allows any account | |
@@ -186,7 +188,7 @@ Settings go in `.env` next to `docker-compose.yml`. Run `docker compose up -d` a
 | `BRIDGE_LOG_OPTIONS` | Options for `BRIDGE_LOG_DRIVER`, like `max-size=1m,max-file=2`. Ignored without it | 5 MB cap for `local` and `json-file`, `tag=<bridge>` for `journald` and `syslog` |
 | `TZ` | The time zone auto-update schedules run in, like `Australia/Sydney` | `UTC` |
 | `UPDATE_CHECK_INTERVAL` | Minutes between checks for newer bridge images and commits | `360` |
-| `DEVELOPER_SIGN_IN` | `true` lets anyone sign in with just a name. Only for trying it out | `false` |
+| `DEVELOPER_SIGN_IN` | `true` lets anyone sign in as anyone, the admin included, with just a name. Only for development, never on a server others can reach | `false` |
 
 ### IPv6 and domain names
 
@@ -207,6 +209,21 @@ By default people sign in with their account on the server. The manager mounts t
 
 The manager can read every password hash on the server. It already controls Docker on the server, which is the same as root access, so this adds nothing an attacker who took over the manager couldn't already do.
 
+### Two-factor sign in
+
+Anyone can add a second step to their own sign in under **Two-factor sign in**: scan the QR code with an authenticator app such as Google Authenticator, 1Password or Authy, and confirm a code. From then on the manager asks for the app's six digit code after their password or sign in provider. It's off until a person turns it on, and needs no configuration.
+
+- Turning it on shows eight recovery codes, once. Each signs in a single time in place of a code, for when the phone is lost.
+- An admin can turn it off for someone else under People. The only admin turns their own off on the server:
+
+  ```bash
+  docker exec matter-manager matter-manager --reset-two-factor=<username, name or email>
+  ```
+
+- Codes are guessed at like passwords: five wrong ones lock that person's codes for 15 minutes.
+- Tokens for MCP clients and scripts aren't asked for a code.
+- The secrets are kept in the manager's database, so backups hold them.
+
 ### Sign in providers
 
 Google, GitHub and Microsoft are optional, set their client ID and secret to offer them next to the server's accounts. Each provider redirects back to `<PUBLIC_URL>/auth/<provider>/callback`. The providers never connect to that address themselves, only your browser does, so the manager doesn't need to be reachable from the internet.
@@ -217,7 +234,28 @@ Google, GitHub and Microsoft are optional, set their client ID and secret to off
 
 For `https`, put a reverse proxy such as Caddy or Traefik in front of the manager. Get a certificate with Let's Encrypt's DNS-01 challenge, which works for a server only reachable on your network. Then set `PUBLIC_URL` to the `https` address, which also makes session cookies secure.
 
-The manager is meant for a home network. Anyone who can reach it and sign in can see your bridges' status, and admins control Docker on the server.
+The manager is meant for a home network. Anyone can sign in with a provider you've set up, with any Google account for example, but they see nothing until an admin lets them in under People. Admins control Docker on the server.
+
+### Reaching it from the internet
+
+An admin of the manager is root on the server, because the manager controls Docker. The safest way to reach it from outside is a VPN into your home network, such as WireGuard or Tailscale, which leaves nothing for strangers to try. If you publish it instead:
+
+1. **Sign in first.** The first person to sign in becomes the admin, so do it on your network before the manager is reachable from outside.
+2. **Put it behind HTTPS.** The manager speaks plain HTTP. Run a reverse proxy such as Caddy on the server, and forward only its port 443 from your router, never 8540.
+3. **Listen for the proxy only.** Set `SG_SERVER_HOST=127.0.0.1` so the manager can't be reached around the proxy, and `PUBLIC_URL` to the `https` address.
+4. **Keep the proxy's headers.** The proxy must pass the `Host` header on and add the client's address to `X-Forwarded-For`, as Caddy does by default. They're believed from the server itself. For a proxy elsewhere, like one in a Docker network, set `TRUSTED_PROXIES` to its address. Sign in attempts are counted per client address, which the manager can't tell apart without it.
+5. **Use strong passwords, or a provider.** Server accounts are guessed at by anyone who finds the page. Five wrong passwords lock a username out for 15 minutes, which also lets a stranger keep your username locked: set `LOCAL_SIGN_IN_GROUP` to a group only you are in, or `LOCAL_SIGN_IN=false` and sign in with a provider that has two-factor authentication.
+6. **Leave `DEVELOPER_SIGN_IN` off.**
+
+A Caddyfile for it:
+
+```
+matter.home.example.com {
+    reverse_proxy 127.0.0.1:8540
+}
+```
+
+Signing out ends every session you have, on every device. Tokens for MCP clients and scripts keep working until you revoke them under Tokens and MCP, and act with your role, so keep an admin's tokens as safe as its password.
 
 ### The Docker socket
 

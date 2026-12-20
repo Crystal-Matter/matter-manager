@@ -26,10 +26,21 @@
   }
 
   async function remove(user: User) {
-    if (!confirm(`Remove ${user.name}? They can sign in again, as a viewer`)) return;
+    if (!confirm(`Remove ${user.name}? They can sign in again, and wait to be let in`)) return;
     try {
       await api.delete(`/api/users/${user.id}`);
       users = users.filter((entry) => entry.id !== user.id);
+    } catch (failure) {
+      error = (failure as Error).message;
+    }
+  }
+
+  async function resetTwoFactor(user: User) {
+    if (!confirm(`Turn two-factor sign in off for ${user.name}? They sign in without a code until they set it up again`)) return;
+    error = null;
+    try {
+      await api.delete(`/api/users/${user.id}/two_factor`);
+      users = users.map((entry) => (entry.id === user.id ? { ...entry, two_factor: false } : entry));
     } catch (failure) {
       error = (failure as Error).message;
     }
@@ -42,7 +53,7 @@
 
 <header class="head">
   <h1>People</h1>
-  <p class="secondary">Admins install and change bridges. Viewers see status and logs, with secrets hidden</p>
+  <p class="secondary">Admins install and change bridges. Viewers see status and logs, with secrets hidden. New people are pending, and see nothing until you make them a viewer or an admin</p>
 </header>
 
 {#if error}<div class="notice error gap">{error}</div>{/if}
@@ -61,14 +72,21 @@
         {user.name}
         {#if user.email}<span class="meta">{user.email}</span>{/if}
       </span>
-      <span class="secondary">{user.provider}</span>
+      <span class="name secondary">
+        {user.provider}
+        {#if user.two_factor}<span class="meta">two-factor on</span>{/if}
+      </span>
       <span class="secondary num">{date(user.last_seen_at)}</span>
       <select value={user.role} aria-label="Role for {user.name}" onchange={(event) => setRole(user, event.currentTarget.value as Role)}>
         <option value="admin">Admin</option>
         <option value="viewer">Viewer</option>
+        <option value="pending">Pending</option>
       </select>
       <span class="end">
         {#if user.id !== app.user?.id}
+          {#if user.two_factor}
+            <button class="small quiet" onclick={() => resetTwoFactor(user)}>Reset two-factor</button>
+          {/if}
           <button class="small quiet danger" onclick={() => remove(user)}>Remove</button>
         {/if}
       </span>
@@ -93,7 +111,7 @@
 
   .row {
     display: grid;
-    grid-template-columns: minmax(0, 2fr) 1fr 1fr 140px 96px;
+    grid-template-columns: minmax(0, 2fr) 1fr 1fr 140px 232px;
     align-items: center;
     gap: 16px;
     min-height: 56px;
@@ -118,6 +136,8 @@
   }
 
   .end {
-    text-align: right;
+    display: flex;
+    justify-content: flex-end;
+    gap: 4px;
   }
 </style>

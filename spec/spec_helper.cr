@@ -25,8 +25,8 @@ end
 module SpecSupport
   extend self
 
-  # a user and a bearer token for them
-  def user(name : String, role : App::User::Role? = nil) : {App::User, String}
+  # a user and a bearer token for them, a viewer unless a role is given
+  def user(name : String, role : App::User::Role? = App::User::Role::Viewer) : {App::User, String}
     user = App::User.sign_in("spec", name, name, nil, nil)
     user = App::User.update_role(user.id, role) || user if role
     _token, secret = App::ApiToken.create(user.id, "spec")
@@ -54,4 +54,4 @@ module SpecSupport
 end
 
 # the first person to sign in, the admin
-FIRST_ADMIN = SpecSupport.user("first")
+FIRST_ADMIN = SpecSupport.user("first", nil)

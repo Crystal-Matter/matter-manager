@@ -6,7 +6,7 @@ class App::Events < App::Base
 
   @[AC::Route::Filter(:before_action)]
   def authenticate
-    current_user!
+    require_access!
   end
 
   # bridge status changes: `{"type": "bridge", "data": status}` and
