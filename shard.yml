@@ -6,6 +6,8 @@ description: |
 
 crystal: ">= 1.22.0"
 
+license: MIT
+
 dependencies:
   action-controller:
     github: spider-gazelle/action-controller
