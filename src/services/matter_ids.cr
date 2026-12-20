@@ -132,6 +132,8 @@ module App
     # vendors of well known home controllers, to name the admins of a bridge
     VENDORS = {
       0x1349 => "Apple Home",
+      # the fabric Apple devices share through iCloud, added alongside Apple Home
+      0x1384 => "iCloud Keychain",
       0x6006 => "Google Home",
       0x1217 => "Amazon Alexa",
     }
