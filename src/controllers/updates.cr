@@ -18,8 +18,11 @@ class App::Updates < App::Authenticated
     # a cron line in the manager's time zone, like "0 3 * * *" for 3am every day.
     # Leave out or null to turn auto-update off
     getter auto_update : String? = nil
+    # whether auto-update also updates the manager itself, after the bridges.
+    # Leave out to keep it as it is
+    getter manager : Bool? = nil
 
-    def initialize(@auto_update = nil)
+    def initialize(@auto_update = nil, @manager = nil)
     end
   end
 
@@ -29,6 +32,7 @@ class App::Updates < App::Authenticated
   def update(schedule : Schedule) : UpdateScheduler::State
     require_admin!
     bridges.updates.auto_update = schedule.auto_update
+    schedule.manager.try { |enabled| bridges.updates.auto_update_manager = enabled }
     bridges.updates.state
   end
 
@@ -48,6 +52,23 @@ class App::Updates < App::Authenticated
     require_admin!
     raise BridgeManager::Conflict.new("bridges are already updating") if bridges.updates.updating?
     spawn(name: "update all") { bridges.updates.auto_update }
+    Fiber.yield
+    bridges.updates.state
+  end
+
+  # updates the manager itself: downloads its newest image, then recreates its
+  # container, which restarts the manager. Bridges keep running. Returns straight
+  # away, the state's `manager.progress` shows how far it is until it restarts,
+  # and `manager.error` why it failed if it did.
+  @[AC::Route::POST("/manager")]
+  def update_manager : UpdateScheduler::State
+    require_admin!
+    status = bridges.manager_update.status
+    raise BridgeManager::Conflict.new("the manager is already updating") if bridges.manager_update.updating?
+    unless status.can_update?
+      raise BridgeManager::Conflict.new("the manager can't update itself here, it wasn't started with docker compose. Update it on the server")
+    end
+    bridges.updates.update_manager
     Fiber.yield
     bridges.updates.state
   end

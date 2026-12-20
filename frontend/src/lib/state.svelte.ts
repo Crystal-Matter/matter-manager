@@ -12,6 +12,8 @@ class AppState {
   connected = $state(false);
   #socket: WebSocket | null = null;
   #retry = 1000;
+  // true while the manager updates itself, the page reloads when it's back
+  #restarting = false;
 
   get admin(): boolean {
     return this.user?.role === "admin";
@@ -56,6 +58,8 @@ class AppState {
     const socket = new WebSocket(socketUrl("/api/events"));
     this.#socket = socket;
     socket.onopen = () => {
+      // the manager that answers after an update serves a newer app
+      if (this.#restarting) return location.reload();
       this.connected = true;
       this.#retry = 1000;
     };
@@ -63,14 +67,18 @@ class AppState {
       const message = JSON.parse(event.data);
       if (message.type === "bridge") this.update(message.data);
       if (message.type === "removed") this.remove(message.data.id);
-      if (message.type === "updates") this.updates = message.data;
+      if (message.type === "updates") {
+        this.updates = message.data;
+        this.#restarting = !!message.data.manager?.progress;
+      }
       if (message.type === "backups") this.backups = message.data;
     };
     socket.onclose = () => {
       this.connected = false;
       this.#socket = null;
       if (!this.user) return;
-      setTimeout(() => this.listen(), this.#retry);
+      // an updating manager is back within seconds, don't wait long for it
+      setTimeout(() => this.listen(), this.#restarting ? 2000 : this.#retry);
       this.#retry = Math.min(this.#retry * 2, 30000);
     };
   }

@@ -7,6 +7,8 @@ module App
     Log = App::Log.for("updates")
 
     CRON_SETTING = "auto_update_cron"
+    # "true" when auto-update updates the manager too, after the bridges
+    MANAGER_SETTING = "auto_update_manager"
 
     # runs closer together than this would hit registry rate limits for nothing
     MINIMUM_GAP = 15.minutes
@@ -21,6 +23,8 @@ module App
       # when auto-update next runs, in the time zone below
       @[JSON::Field(converter: Time::EpochConverter)]
       getter next_update : Time?
+      # whether auto-update also updates the manager itself
+      getter? auto_update_manager : Bool
       # how often bridges are checked for updates, in minutes
       getter check_interval : Int32
       @[JSON::Field(converter: Time::EpochConverter)]
@@ -34,7 +38,7 @@ module App
       # whether the manager itself has an update, and how to apply it
       getter manager : ManagerUpdate::Status
 
-      def initialize(@auto_update, @next_update, @check_interval, @last_check, @next_check, @time_zone, @checking, @updating, @manager)
+      def initialize(@auto_update, @next_update, @auto_update_manager, @check_interval, @last_check, @next_check, @time_zone, @checking, @updating, @manager)
       end
     end
 
@@ -54,6 +58,7 @@ module App
 
     # Starts checking for updates, and auto-updating when it's on
     def start(first_check : Time::Span = 1.minute) : Nil
+      @manager.manager_update.on_change = -> { publish }
       @check_task = Tasker.every(UPDATE_CHECK_INTERVAL) { spawn { check_all }; nil }
       Tasker.in(first_check) { spawn { check_all }; nil }
       begin
@@ -67,6 +72,7 @@ module App
       State.new(
         auto_update: Setting[CRON_SETTING]?,
         next_update: @cron_task.try(&.next_scheduled),
+        auto_update_manager: auto_update_manager?,
         check_interval: UPDATE_CHECK_INTERVAL.total_minutes.to_i,
         last_check: @last_check,
         next_check: @check_task.try(&.next_scheduled),
@@ -83,6 +89,20 @@ module App
       line = line.try { |text| UpdateScheduler.normalise(text) }
       schedule(line)
       Setting[CRON_SETTING] = line
+    end
+
+    def auto_update_manager? : Bool
+      Setting[MANAGER_SETTING]? == "true"
+    end
+
+    def auto_update_manager=(enabled : Bool) : Bool
+      Setting[MANAGER_SETTING] = enabled ? "true" : nil
+      enabled
+    end
+
+    # Updates the manager itself. Returns once the update has started.
+    def update_manager : Nil
+      @manager.manager_update.apply
     end
 
     # Checks a cron line, returning it tidied. Raises ArgumentError for lines
@@ -176,6 +196,14 @@ module App
         rescue error
           Log.warn(exception: error) { "#{bridge.id}: auto-update failed" }
         end
+        # last, as it restarts the manager
+        update = @manager.manager_update
+        if auto_update_manager? && update.status.can_update? && update.status.update.try(&.available?)
+          Log.info { "auto-updating the manager" }
+          update.apply(wait: true)
+        end
+      rescue error : ManagerUpdate::Unavailable
+        Log.warn { "the manager's auto-update didn't run: #{error.message}" }
       ensure
         @updating = false
         publish

@@ -100,6 +100,7 @@ abstract class App::Base < ActionController::Base
   end
 
   @[AC::Route::Exception(App::BridgeManager::Conflict, status_code: HTTP::Status::CONFLICT)]
+  @[AC::Route::Exception(App::ManagerUpdate::Unavailable, status_code: HTTP::Status::CONFLICT)]
   def conflict(error) : ErrorResponse
     ErrorResponse.new(error.message || "conflict")
   end

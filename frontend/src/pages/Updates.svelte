@@ -32,11 +32,13 @@
 
   // the schedule form, filled from the saved schedule
   let enabled = $state(false);
+  let includeManager = $state(false);
   let line = $state(PRESETS[0].line);
   let saving = $state(false);
   let saved = $state(false);
   let scheduleError = $state<string | null>(null);
   let loadedFrom = $state<string | null | undefined>(undefined);
+  let loadedManager = $state<boolean | undefined>(undefined);
 
   $effect(() => {
     const current = updates?.auto_update ?? null;
@@ -45,10 +47,19 @@
       enabled = current !== null;
       line = current ?? PRESETS[0].line;
     }
+    if (updates && updates.auto_update_manager !== loadedManager) {
+      loadedManager = updates.auto_update_manager;
+      includeManager = updates.auto_update_manager;
+    }
   });
 
   const preset = $derived(PRESETS.find((entry) => entry.line === line.trim().replace(/\s+/g, " "))?.line ?? "custom");
-  const changed = $derived(enabled ? line.trim().replace(/\s+/g, " ") !== (updates?.auto_update ?? "") : updates?.auto_update != null);
+  const changed = $derived(
+    (enabled ? line.trim().replace(/\s+/g, " ") !== (updates?.auto_update ?? "") : updates?.auto_update != null) ||
+      (enabled && includeManager !== (updates?.auto_update_manager ?? false)),
+  );
+  // the manager stops answering while its container is recreated
+  const restarting = $derived(!!manager?.progress && !app.connected);
 
   async function check() {
     checking = true;
@@ -72,6 +83,15 @@
     }
   }
 
+  async function updateManager() {
+    error = null;
+    try {
+      app.updates = await api.post<UpdatesState>("/api/updates/manager");
+    } catch (failure) {
+      error = (failure as Error).message;
+    }
+  }
+
   async function updateOne(bridge: BridgeStatus) {
     error = null;
     try {
@@ -86,7 +106,7 @@
     saving = true;
     scheduleError = null;
     try {
-      app.updates = await api.put<UpdatesState>("/api/updates", { auto_update: enabled ? line : null });
+      app.updates = await api.put<UpdatesState>("/api/updates", { auto_update: enabled ? line : null, manager: includeManager });
       saved = true;
       setTimeout(() => (saved = false), 2000);
     } catch (failure) {
@@ -115,6 +135,25 @@
     return value ? value.replace(/^sha256:/, "").slice(0, 12) : "–";
   }
 </script>
+
+{#snippet byHand()}
+  <p class="secondary">
+    {#if manager?.can_update}
+      This also downloads the newest compose file. Run it on the server.
+    {:else}
+      The manager can only update itself when docker compose started it. Run this on the server{manager?.directory
+        ? ""
+        : ", in the folder it was installed in"}.
+    {/if}
+    It keeps the settings in .env and restarts the manager. Bridges keep running while it restarts
+  </p>
+  <pre class="mono">{script}</pre>
+  <div>
+    <button class="small" onclick={copyCommands}>
+      <Copy size={16} strokeWidth={1.5} />{copied === "copied" ? "Copied" : copied === "failed" ? "Select and copy it" : "Copy commands"}
+    </button>
+  </div>
+{/snippet}
 
 <header class="head">
   <div>
@@ -145,7 +184,11 @@
           <span class="meta mono">{manager.image ?? "not in a container"} · {manager.version}</span>
         </div>
         <div class="what">
-          {#if manager.update?.available}
+          {#if restarting}
+            <span class="secondary">Restarting, this page reloads when the manager is back</span>
+          {:else if manager.progress}
+            <UpdateMeter progress={manager.progress} />
+          {:else if manager.update?.available}
             <span class="available"><span class="dot" aria-hidden="true"></span>{manager.update.reasons.join(", ")}</span>
             {#if manager.update.latest_digest && manager.update.current_digest !== manager.update.latest_digest}
               <span class="meta mono">{digest(manager.update.current_digest ?? undefined)} → {digest(manager.update.latest_digest)}</span>
@@ -159,21 +202,31 @@
             <span class="muted">Not checked yet</span>
           {/if}
         </div>
-        <div class="act"></div>
-        {#if manager.update?.available}
+        <div class="act">
+          {#if app.admin && manager.can_update && manager.update?.available && !manager.progress}
+            <button class="small" onclick={updateManager}><Download size={16} strokeWidth={1.5} />Update</button>
+          {/if}
+        </div>
+        {#if manager.error && !manager.progress}
           <div class="instructions">
-            <p class="secondary">
-              The manager can't replace its own container. Run this on the server{manager.directory ? "" : ", in the folder it was installed in"}.
-              It downloads the newest compose file and image, keeps the settings in .env and restarts the manager. Bridges keep
-              running while it restarts
-            </p>
-            <pre class="mono">{script}</pre>
-            <div>
-              <button class="small" onclick={copyCommands}>
-                <Copy size={16} strokeWidth={1.5} />{copied === "copied" ? "Copied" : copied === "failed" ? "Select and copy it" : "Copy commands"}
-              </button>
+            <div class="notice error">
+              <TriangleAlert size={16} strokeWidth={1.5} />
+              <div>
+                <p>The manager wasn't updated</p>
+                <pre class="plain mono">{manager.error}</pre>
+              </div>
             </div>
           </div>
+        {/if}
+        {#if manager.update?.available && !manager.progress}
+          {#if manager.can_update && !manager.error}
+            <details class="instructions">
+              <summary class="secondary">Update on the server instead</summary>
+              {@render byHand()}
+            </details>
+          {:else}
+            <div class="instructions">{@render byHand()}</div>
+          {/if}
         {/if}
       </div>
     {/if}
@@ -248,6 +301,17 @@
         </label>
         <p class="hint" id="cron-hint">
           Cron fields: minute, hour, day of the month, month and day of the week, in {updates?.time_zone ?? "the manager's time zone"}
+        </p>
+        <label class="toggle">
+          <input type="checkbox" bind:checked={includeManager} disabled={!app.admin || !manager?.can_update} />
+          <span>Update the manager too</span>
+        </label>
+        <p class="hint">
+          {#if manager && !manager.can_update}
+            The manager can only update itself when docker compose started it
+          {:else}
+            After the bridges. The manager restarts, which takes a few seconds, and bridges keep running
+          {/if}
         </p>
       {/if}
       {#if updates?.auto_update && !changed}
@@ -375,6 +439,26 @@
     line-height: 18px;
     white-space: pre-wrap;
     word-break: break-all;
+  }
+
+  details.instructions summary {
+    font-size: 13px;
+    cursor: pointer;
+  }
+
+  details.instructions[open] summary {
+    margin-bottom: 12px;
+  }
+
+  details.instructions[open] {
+    gap: 12px;
+  }
+
+  pre.plain {
+    margin-top: 8px;
+    padding: 0;
+    border: 0;
+    background: transparent;
   }
 
   .problem {

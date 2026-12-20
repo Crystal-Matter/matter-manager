@@ -3,12 +3,42 @@ require "./spec_helper"
 MANAGER_CONTAINER = "0123456789abcdef" * 4
 
 # A fake Docker Engine on a UNIX socket, answering the requests the manager makes
+# ameba:disable Metrics/CyclomaticComplexity
 private def with_fake_docker(&)
   path = File.join(SPEC_HOME, "fake-#{Random::Secure.hex(4)}.sock")
   requests = [] of String
+  # the update helper, once the manager has created it
+  helper = nil.as(String?)
   server = HTTP::Server.new do |context|
     requests << "#{context.request.method} #{context.request.resource}"
     case context.request.path
+    when "/v1.47/containers/create"
+      helper = context.request.body.try(&.gets_to_end)
+      requests << "helper #{helper}"
+      context.response.print %({"Id": "helper1"})
+    when "/v1.47/containers/helper1/start"
+      context.response.status_code = 204
+    when "/v1.47/containers/helper1/json", "/v1.47/containers/matter-manager-update/json"
+      if context.request.method == "GET" && helper
+        context.response.print({
+          Id: "helper1", Name: "/matter-manager-update", Image: "sha256:new",
+          State: {Status: "exited", Running: false, ExitCode: 1}, Config: {Image: "stakach/daikin_ac-matter:latest"},
+        }.to_json)
+      else
+        context.response.status_code = 404
+        context.response.print %({"message": "No such container"})
+      end
+    when "/v1.47/containers/helper1", "/v1.47/containers/matter-manager-update"
+      helper = nil
+      context.response.status_code = 204
+    when "/v1.47/containers/helper1/logs"
+      text = "2026-12-20T01:02:03.000000000Z no configuration file provided: not found\n"
+      context.response.write_byte(2_u8)
+      context.response.write(Bytes[0, 0, 0])
+      context.response.write_bytes(text.bytesize.to_u32, IO::ByteFormat::BigEndian)
+      context.response.print text
+    when "/v1.47/images/sha256:running"
+      context.response.print %([{"Deleted": "sha256:running"}])
     when "/_ping"
       context.response.headers["API-Version"] = "1.52"
       context.response.print "OK"
@@ -22,7 +52,17 @@ private def with_fake_docker(&)
       context.response.print({
         Id: MANAGER_CONTAINER, Name: "/matter-manager", Image: "sha256:running", RestartCount: 0,
         State: {Status: "running", Running: true},
-        Config: {Image: "stakach/daikin_ac-matter:latest", Labels: {"com.docker.compose.project.working_dir" => "/home/pi/matter manager"}},
+        Config: {Image: "stakach/daikin_ac-matter:latest", User: "1000:1000", Labels: {
+          "com.docker.compose.project.working_dir"  => "/home/pi/matter manager",
+          "com.docker.compose.project"              => "matter-manager",
+          "com.docker.compose.service"              => "matter-manager",
+          "com.docker.compose.project.config_files" => "/home/pi/matter manager/docker-compose.yml",
+        }},
+        HostConfig: {GroupAdd: ["999", "42"]},
+        Mounts: [
+          {Source: "/run/user/1000/docker.sock", Destination: App::DOCKER_SOCKET},
+          {Source: "/home/pi/matter manager", Destination: "/install"},
+        ],
       }.to_json)
     when "/v1.47/containers/missing/json"
       context.response.status_code = 404
@@ -127,12 +167,67 @@ module App
       File.delete?(mountinfo) if mountinfo
     end
 
+    it "updates itself with a helper container that runs compose for its project" do
+      mountinfo = File.join(SPEC_HOME, "mountinfo-#{Random::Secure.hex(4)}")
+      File.write(mountinfo, "1183 1170 8:32 /var/lib/docker/containers/#{MANAGER_CONTAINER}/hostname /etc/hostname rw - ext4 /dev/sdc rw\n")
+      with_fake_docker do |docker, requests|
+        update = ManagerUpdate.new(docker, mountinfo, restart_timeout: 20.milliseconds)
+        steps = [] of String
+        update.on_change = -> { update.status.progress.try { |progress| steps << progress.step }; nil }
+        update.check.can_update?.should be_true
+
+        # the fake helper exits 1, as compose would when it can't find its file
+        update.apply(wait: true)
+        update.updating?.should be_false
+        steps.uniq.should eq ["Downloading stakach/daikin_ac-matter:latest", "Restarting the manager"]
+
+        helper = JSON.parse(requests.find!(&.starts_with?("helper ")).lchop("helper "))
+        helper["Image"].should eq "stakach/daikin_ac-matter:latest"
+        helper["User"].should eq "1000:1000"
+        helper["HostConfig"]["GroupAdd"].should eq ["999", "42"]
+        helper["HostConfig"]["Binds"].should eq [
+          "/run/user/1000/docker.sock:/var/run/docker.sock",
+          "/home/pi/matter manager:/home/pi/matter manager:ro",
+        ]
+        command = helper["Entrypoint"].as_a.map(&.as_s)
+        # a clean environment, so the image's MANAGER_HOME doesn't override .env
+        command[0, 2].should eq ["env", "-i"]
+        command.none?(&.starts_with?("MANAGER_HOME")).should be_true
+        command[command.index!("docker")..].should eq [
+          "docker", "compose", "--project-directory", "/home/pi/matter manager", "--project-name", "matter-manager",
+          "--file", "/home/pi/matter manager/docker-compose.yml", "up", "--detach", "--no-build", "matter-manager",
+        ]
+        requests.should contain "POST /v1.47/containers/helper1/start"
+
+        status = update.status
+        status.progress.should be_nil
+        status.error.to_s.should contain "docker compose couldn't recreate the manager"
+        status.error.to_s.should contain "no configuration file provided"
+
+        # the next check removes the helper and the image the update replaced
+        Setting[ManagerUpdate::STALE_IMAGE_SETTING]?.should be_nil
+        requests.should contain "DELETE /v1.47/containers/helper1?force=1"
+        requests.should contain "DELETE /v1.47/images/sha256:running"
+      end
+    ensure
+      File.delete?(mountinfo) if mountinfo
+    end
+
+    it "can't update itself when compose didn't start it" do
+      details = Docker::Details.from_json({
+        Id: MANAGER_CONTAINER, Name: "/matter-manager", Image: "sha256:running",
+        State: {Status: "running", Running: true}, Config: {Image: "stakach/matter-manager:latest"},
+      }.to_json)
+      expect_raises(ManagerUpdate::Unavailable, /docker compose/) { ManagerUpdate.helper(details) }
+    end
+
     it "says when it isn't running in a container" do
       with_fake_docker do |docker, _requests|
         status = ManagerUpdate.new(docker, "/nonexistent/mountinfo").check
         status.image.should be_nil
         status.update.try(&.error).should_not be_nil
         status.commands.first.should eq "cd ~/matter-manager"
+        status.can_update?.should be_false
       end
     end
   end

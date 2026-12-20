@@ -125,6 +125,22 @@ module App
       state = JSON.parse(response.body)
       state["auto_update"].should eq "0 3 * * *"
       state["next_update"].as_i64.should be > Time.utc.to_unix
+      state["auto_update_manager"].as_bool.should be_false
+
+      # the manager is left out of auto-update until it's asked for, and a
+      # schedule saved without saying keeps the choice
+      response = client.put("/api/updates", body: {auto_update: "0 3 * * *", manager: true}.to_json, headers: SpecSupport.headers(secret))
+      JSON.parse(response.body)["auto_update_manager"].as_bool.should be_true
+      response = client.put("/api/updates", body: {auto_update: "0 3 * * *"}.to_json, headers: SpecSupport.headers(secret))
+      JSON.parse(response.body)["auto_update_manager"].as_bool.should be_true
+      response = client.put("/api/updates", body: {auto_update: "0 3 * * *", manager: false}.to_json, headers: SpecSupport.headers(secret))
+      JSON.parse(response.body)["auto_update_manager"].as_bool.should be_false
+
+      # the specs don't run in a container compose started
+      client.post("/api/updates/manager", headers: SpecSupport.headers(viewer_secret)).status_code.should eq 403
+      response = client.post("/api/updates/manager", headers: SpecSupport.headers(secret))
+      response.status_code.should eq 409
+      JSON.parse(response.body)["error"].as_s.should contain "can't update itself"
 
       response = client.put("/api/updates", body: {auto_update: nil}.to_json, headers: SpecSupport.headers(secret))
       JSON.parse(response.body)["auto_update"].raw.should be_nil

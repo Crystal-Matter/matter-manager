@@ -104,6 +104,8 @@ export interface UpdateProgress {
 export interface UpdatesState {
   auto_update: string | null;
   next_update: number | null;
+  // whether auto-update also updates the manager itself
+  auto_update_manager: boolean;
   check_interval: number;
   last_check: number | null;
   next_check: number | null;
@@ -113,13 +115,18 @@ export interface UpdatesState {
   manager: ManagerUpdate;
 }
 
-// whether the manager itself has an update; it can't replace its own
-// container, so the commands are run on the server
+// whether the manager itself has an update. It updates itself when compose
+// started it, and the commands update it by hand on the server
 export interface ManagerUpdate {
   version: string;
   image: string | null;
   directory: string | null;
   update: UpdateStatus | null;
+  can_update: boolean;
+  // while an update runs, until the manager restarts
+  progress: UpdateProgress | null;
+  // why the last update didn't finish
+  error: string | null;
   commands: string[];
 }
 

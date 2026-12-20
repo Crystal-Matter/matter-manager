@@ -92,7 +92,9 @@ See [Configuration](#configuration) for the other settings `.env` can hold.
 
 ### Upgrading the manager
 
-The manager updates bridges, but not itself. Download the install script again and run it:
+The **Updates** page shows when the manager has a newer image, and an admin can update it there. The manager downloads the image, then a short-lived helper container named `matter-manager-update` runs `docker compose up` for the manager's own project, which recreates its container. The page reloads when the manager is back, and bridges keep running throughout. Turn on **Update the manager too** under automatic updates to have it done on the schedule, after the bridges.
+
+This uses the compose file already on the server. To get the newest compose file as well, or when the manager wasn't started with docker compose, download the install script again and run it:
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/Crystal-Matter/matter-manager/main/scripts/install.sh

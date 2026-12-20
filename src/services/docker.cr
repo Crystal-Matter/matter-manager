@@ -78,7 +78,32 @@ module App
         getter? tty : Bool = false
         @[JSON::Field(key: "Labels")]
         getter labels : Hash(String, String) = {} of String => String
+        # `uid:gid` the container runs as, empty for the image's own
+        @[JSON::Field(key: "User")]
+        getter user : String = ""
       end
+
+      struct HostConfig
+        include JSON::Serializable
+
+        @[JSON::Field(key: "GroupAdd")]
+        getter group_add : Array(String)? = nil
+      end
+
+      struct Mount
+        include JSON::Serializable
+
+        # the path on the host
+        @[JSON::Field(key: "Source")]
+        getter source : String = ""
+        @[JSON::Field(key: "Destination")]
+        getter destination : String = ""
+      end
+
+      @[JSON::Field(key: "HostConfig")]
+      getter host_config : HostConfig? = nil
+      @[JSON::Field(key: "Mounts")]
+      getter mounts : Array(Mount) = [] of Mount
 
       @[JSON::Field(key: "Id")]
       getter id : String
@@ -250,6 +275,18 @@ module App
 
     def restart(id : String, timeout : Int32 = 30) : Nil
       check!(request("POST", "/containers/#{id}/restart?t=#{timeout}"))
+    end
+
+    # Creates a container from Docker's own description of one, returning its ID
+    def create_container(name : String, config) : String
+      response = request("POST", "/containers/create?name=#{URI.encode_www_form(name)}", config.to_json)
+      check!(response)
+      JSON.parse(response.body)["Id"].as_s
+    end
+
+    # Removes a container, running or not. One that isn't there is fine.
+    def remove_container(id : String) : Nil
+      check!(request("DELETE", "/containers/#{id}?force=1"), allow: [404])
     end
 
     # A local image by name or ID, nil when the host doesn't have it
