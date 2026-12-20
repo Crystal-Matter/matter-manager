@@ -114,6 +114,21 @@ See `configure_units` in daikin_ac-matter's `bridge.cr`.
 
 **Names.** Set `node_label` from the configured name, falling back to a name built from the address, at most 32 bytes.
 
+**Grouped controls.** A device made of several controls, like a remote's buttons, is a bridged node with each control as a child endpoint (`parent_endpoint:` the device, and in its Descriptor PartsList). Name each child and the manager shows it as a control of the device, with its own switch, instead of merging it into the device's state. A child is named by a Fixed Label entry called `name`, or by the label of a manufacturer semantic tag. Children without a name are merged into the device as before, like the sensors of a composed device.
+
+**Where controls sit.** The manager lays a device's controls out from the semantic tags in each child's Descriptor TagList, using Matter's Common Position namespace (`0x08`):
+
+| Tag | Meaning |
+|---|---|
+| `5` Row, `6` Column | The row or column number, counting from 1, in the tag's label |
+| `0` Left, `1` Right | The first or last of three columns |
+| `2` Top, `3` Bottom | The first or last of three rows |
+| `4` Middle | The middle row and column, unless another tag says otherwise |
+
+A control can carry two tags, such as Top and Left for a corner. Rows and columns that nothing sits in are closed up. Controls with no position are placed in the order of their Common Number tag (`0x07`), then by endpoint. The matter library doesn't yet take a label on a standard tag, which Row and Column need, so bridges built with it use Left, Right, Top, Bottom and Middle. See `POSITIONS` in samsung_tv_matter's `bridge.cr`.
+
+An admin can rearrange a device's controls in the manager. That arrangement is stored by the device's `unique_id` and replaces the bridge's layout until it's reset.
+
 ## Versions: SoftwareVersion and ConfigurationVersion
 
 Home controllers read a bridge's structure once, when they first see it: its endpoints, each endpoint's device types and clusters, and fixed attributes like FeatureMap. Then they cache it. Two Basic Information attributes tell them when to look again.

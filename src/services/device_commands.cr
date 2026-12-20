@@ -6,12 +6,14 @@ module App
   struct DeviceCommand
     include JSON::Serializable
 
-    ACTIONS = %w[on off toggle level system_mode cooling_setpoint heating_setpoint fan_mode fan_percent rock]
+    ACTIONS = %w[on off toggle level system_mode cooling_setpoint heating_setpoint fan_mode fan_percent rock play pause stop key]
 
     # one of `on`, `off`, `toggle`, `level` (percent), `system_mode` (off, auto, cool,
     # heat, dry, fan_only), `cooling_setpoint` and `heating_setpoint` (degrees
     # Celsius), `fan_mode` (off, low, medium, high, on, auto), `fan_percent` (0-100)
-    # and `rock` (0 none, 1 left/right, 2 up/down, 4 round)
+    # and `rock` (0 none, 1 left/right, 2 up/down, 4 round). For video players and
+    # speakers: `play`, `pause`, `stop` and `key`, a remote control key (up, down,
+    # left, right, select, back, home, menu, volume_up, volume_down, mute, 0 to 9...)
     getter action : String
     getter value : JSON::Any? = nil
 
@@ -53,8 +55,25 @@ module App
         link.write(endpoint, Ids::FAN_CONTROL, Ids::PERCENT_SETTING, TLV::Any.new(number.clamp(0.0, 100.0).round.to_u8))
       when "rock"
         link.write(endpoint, Ids::FAN_CONTROL, Ids::ROCK_SETTING, TLV::Any.new(number.to_u8))
+      when "play", "pause", "stop", "key"
+        media(link, endpoint, device.try(&.name) || "the device")
       else
         raise Invalid.new("unknown action #{action}, expected one of #{ACTIONS.join(", ")}")
+      end
+    end
+
+    private def media(link : MatterController::NodeLink, endpoint : UInt16, name : String) : Nil
+      case action
+      when "play"  then link.invoke(endpoint, Ids::MEDIA_PLAYBACK, Ids::CMD_PLAY)
+      when "pause" then link.invoke(endpoint, Ids::MEDIA_PLAYBACK, Ids::CMD_PAUSE)
+      when "stop"  then link.invoke(endpoint, Ids::MEDIA_PLAYBACK, Ids::CMD_STOP)
+      else
+        code = Ids::KEYS[text]? || raise Invalid.new("unknown key #{text}, expected one of #{Ids::KEYS.keys.join(", ")}")
+        fields = TLV::Any.new({0_u8 => TLV::Any.new(code.to_u8, 0_u8)} of TLV::TagId => TLV::Any)
+        # the response says whether the device took the key
+        status = link.invoke(endpoint, Ids::KEYPAD_INPUT, Ids::CMD_SEND_KEY, fields.to_slice).try(&.["0"]?).try(&.as_i64?)
+        raise Invalid.new("#{name} doesn't take the #{text} key") if status == 1
+        raise Invalid.new("#{name} can't take keys right now") if status == 2
       end
     end
 

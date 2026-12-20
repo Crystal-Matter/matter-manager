@@ -137,6 +137,9 @@ module App
     @last_status : String? = nil
     # pairing codes the manager tried, so a failing code isn't retried every poll
     @tried_codes = {} of String => Time
+    # when each button was last pressed, by endpoint, and the next press event to read
+    @presses = {} of UInt16 => Time
+    @next_event : UInt64? = nil
     @commissioned_at : Time? = nil
 
     # set when the manager starts with different host settings, see ComposeOverride
@@ -642,11 +645,35 @@ module App
 
     def refresh_matter : Nil
       values = DeviceModel.status_reads.flat_map { |paths| @link.read(paths, fabric_filtered: false) }
-      @snapshot = DeviceModel.snapshot(values, @manager.matter.fabric)
+      snapshot = DeviceModel.snapshot(values, @manager.matter.fabric)
+      read_presses(snapshot.devices)
+      DeviceLayout.apply(id, snapshot.devices)
+      @snapshot = snapshot
       @matter_updated_at = Time.utc
       @matter_error = nil
     rescue error : Matter::Error | IO::Error | Socket::Error
       @matter_error = "can't reach the bridge over Matter: #{error.message}"
+    end
+
+    # The device on *endpoint*, or the device that has a control or part on it
+    def device?(endpoint : UInt16) : DeviceModel::Device?
+      devices.find { |entry| entry.endpoint == endpoint || entry.parts.includes?(endpoint) }
+    end
+
+    # Buttons report presses as events. The bridge keeps the recent ones, so
+    # only those since the last read are asked for.
+    private def read_presses(devices : Array(DeviceModel::Device)) : Nil
+      return unless devices.any? { |device| device.button || device.controls.any?(&.button) }
+
+      @link.read_events(DeviceModel.press_events, @next_event).each do |event|
+        @next_event = {(@next_event || 0_u64), event.number + 1}.max
+        time = event.time || next
+        @presses[event.endpoint] = time if @presses[event.endpoint]?.try(&.< time) != false
+      end
+      DeviceModel.record_presses(devices, @presses)
+    rescue error : Matter::Error | IO::Error | Socket::Error
+      Log.debug { "#{id}: button presses weren't read: #{error.message}" }
+      DeviceModel.record_presses(devices, @presses)
     end
 
     # A bridge prints its pairing code while it isn't commissioned. If one appears

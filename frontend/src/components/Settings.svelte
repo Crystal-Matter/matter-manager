@@ -74,7 +74,8 @@
   function switchView(next: "form" | "yaml") {
     // the views edit the same settings, the server converts between them on save
     if (next === view) return;
-    if (next === "form" && doc) values = structuredClone(doc.values ?? {});
+    // a snapshot, as structuredClone refuses the proxy that holds reactive state
+    if (next === "form" && doc) values = $state.snapshot(doc.values) ?? {};
     view = next;
   }
 </script>

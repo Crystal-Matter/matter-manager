@@ -9,7 +9,7 @@ Runs [Crystal-Matter](https://github.com/Crystal-Matter) bridges on a home serve
   - The manager pairs with each new bridge by itself, using the code the bridge prints.
   - It then opens a pairing window with a QR code for Apple Home, Google Home or Alexa.
   - It uses Matter's multi-admin feature, so the manager and your home app each control the bridge as separate admins.
-- **Control devices** through standard Matter clusters: on/off, level, thermostat and fan.
+- **Control devices** through standard Matter clusters: on/off, level, thermostat, fan, media playback and remote control keys. Doorbells, motion and contact sensors and batteries are shown too, and a device's grouped controls are laid out from its Matter position tags or arranged by hand.
 - **MCP.** An AI agent can build, install and test new bridges through the manager's MCP server at `/mcp`. The server's instructions and the [bridge development guide](docs/bridge-development.md) explain how a bridge is structured.
 
 <img width="1115" height="581" alt="screenshot" src="https://github.com/user-attachments/assets/0aca0ced-24f6-4570-92e7-21cd50ee3215" />

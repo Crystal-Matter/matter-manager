@@ -69,6 +69,9 @@ module App
       include JSON::Serializable
     end
 
+    # An event read from a node. *time* is when the node says it happened.
+    record EventRecord, endpoint : UInt16, cluster : UInt32, event : UInt32, number : UInt64, time : Time?
+
     # A connection to one commissioned node. Operations are serialised, and the CASE
     # session is set up on first use and again after any failure.
     class NodeLink
@@ -91,6 +94,14 @@ module App
         with_session do |interaction, session, peer|
           report = interaction.read(session, peer, attribute_paths: paths, fabric_filtered: fabric_filtered)
           MatterController.values(report)
+        end
+      end
+
+      # The events on *paths* the node still holds, from event number *minimum*
+      def read_events(paths : Array(Matter::InteractionModel::EventPath), minimum : UInt64? = nil) : Array(EventRecord)
+        with_session do |interaction, session, peer|
+          report = interaction.read_events(session, peer, paths, event_min: minimum)
+          MatterController.events(report)
         end
       end
 
@@ -208,6 +219,21 @@ module App
         values << AttributeValue.new(endpoint, cluster, attribute, to_json(data.data))
       end
       values
+    end
+
+    # The events in a read report
+    def self.events(report : Matter::InteractionModel::ReportDataMessage) : Array(EventRecord)
+      events = [] of EventRecord
+      report.event_reports.try &.each do |entry|
+        data = entry.event_data || next
+        path = data.path
+        endpoint = path.endpoint || next
+        cluster = path.cluster || next
+        event = path.event || next
+        time = data.epoch_timestamp.try { |stamp| Time.unix_ms(stamp.to_i64) }
+        events << EventRecord.new(endpoint, cluster, event, data.event_number, time)
+      end
+      events
     end
 
     # TLV as JSON: structures become objects keyed by context tag, byte strings hex

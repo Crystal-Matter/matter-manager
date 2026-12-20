@@ -1,11 +1,13 @@
 <script lang="ts">
-  import { Minus, Plus, Power } from "@lucide/svelte";
+  import { Bell, Minus, Plus, Power } from "@lucide/svelte";
   import { api } from "../lib/api";
   import { app } from "../lib/state.svelte";
   import type { BridgeStatus, Device } from "../lib/types";
-  import { modeName, temperature } from "../lib/format";
+  import { ago, modeName, temperature } from "../lib/format";
   import Lamp from "./Lamp.svelte";
   import Dial from "./Dial.svelte";
+  import Remote from "./Remote.svelte";
+  import ControlGrid from "./ControlGrid.svelte";
 
   let { bridge, device, onchange }: { bridge: BridgeStatus; device: Device; onchange: (device: Device) => void } = $props();
 
@@ -21,20 +23,35 @@
   const lamp = $derived(device.reachable === false ? "fault" : "on");
   const disabled = $derived(!app.admin || pending || device.reachable === false);
 
-  async function send(action: string, value?: unknown) {
-    pending = true;
+  const kind = $derived(
+    device.types.join(" · ") || (device.controls.length ? `${device.controls.length} controls` : "Device"),
+  );
+  const pressed = $derived(device.button?.last_pressed ?? null);
+
+  // commands go out one at a time and in order, so the keys of a remote can be
+  // pressed quickly. *endpoint* is one of the device's controls.
+  let queue: Promise<void> = Promise.resolve();
+  let waiting = 0;
+
+  function send(action: string, value?: unknown, endpoint: number = device.endpoint) {
+    const url = `/api/bridges/${encodeURIComponent(bridge.id)}/devices/${endpoint}/command`;
+    // a key is momentary, there's nothing to wait for before the next one
+    const hold = action !== "key";
+    if (hold) pending = true;
+    waiting++;
     error = null;
-    try {
-      const updated = await api.post<Device>(
-        `/api/bridges/${encodeURIComponent(bridge.id)}/devices/${device.endpoint}/command`,
-        value === undefined ? { action } : { action, value },
-      );
-      onchange(updated);
-    } catch (failure) {
-      error = (failure as Error).message;
-    } finally {
-      pending = false;
-    }
+    queue = queue.then(async () => {
+      try {
+        const updated = await api.post<Device>(url, value === undefined ? { action } : { action, value });
+        // only the last answer is current
+        if (waiting === 1) onchange(updated);
+      } catch (failure) {
+        error = (failure as Error).message;
+      } finally {
+        waiting--;
+        if (waiting === 0) pending = false;
+      }
+    });
   }
 
   function nudge(step: number) {
@@ -59,7 +76,7 @@
     <Lamp state={lamp} label={device.reachable === false ? "Not responding" : "Responding"} />
     <div class="names">
       <h2>{device.name}</h2>
-      <p class="meta">{device.types.join(" · ") || "Device"} · ep {device.endpoint}</p>
+      <p class="meta">{kind} · ep {device.endpoint}</p>
     </div>
     {#if device.on_off != null}
       <button
@@ -192,11 +209,50 @@
     </div>
   {/if}
 
-  {#if device.temperature != null || device.humidity != null}
-    <div class="sensors">
-      {#if device.temperature != null}<span><span class="label">Temperature</span> <span class="num">{temperature(device.temperature)}</span></span>{/if}
-      {#if device.humidity != null}<span><span class="label">Humidity</span> <span class="num">{device.humidity.toFixed(0)}%</span></span>{/if}
+  {#if device.media || device.keypad}
+    <Remote {device} {disabled} {send} />
+  {/if}
+
+  {#if device.button}
+    <div class="bell" class:ringing={device.button.pressed}>
+      <span class="chime"><Bell size={16} strokeWidth={1.5} /></span>
+      <div class="reading">
+        <span class="label">Last pressed</span>
+        <span class="value num">{device.button.pressed ? "Now" : pressed == null ? "No recent press" : ago(pressed)}</span>
+      </div>
+      {#if pressed != null}
+        <span class="meta">{new Date(pressed * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</span>
+      {/if}
     </div>
+  {/if}
+
+  {#if device.temperature != null || device.humidity != null || device.occupancy != null || device.contact != null || device.battery}
+    <div class="sensors">
+      {#if device.temperature != null}
+        <div class="reading"><span class="label">Temperature</span><span class="value num">{temperature(device.temperature)}</span></div>
+      {/if}
+      {#if device.humidity != null}
+        <div class="reading"><span class="label">Humidity</span><span class="value num">{device.humidity.toFixed(0)}%</span></div>
+      {/if}
+      {#if device.occupancy != null}
+        <div class="reading"><span class="label">Motion</span><span class="value" class:alert={device.occupancy}>{device.occupancy ? "Detected" : "Clear"}</span></div>
+      {/if}
+      {#if device.contact != null}
+        <div class="reading"><span class="label">Contact</span><span class="value">{device.contact ? "Closed" : "Open"}</span></div>
+      {/if}
+      {#if device.battery}
+        <div class="reading">
+          <span class="label">Battery</span>
+          <span class="value num" class:low={device.battery.level !== "ok"}>
+            {device.battery.percent == null ? (device.battery.level === "ok" ? "OK" : "Low") : `${Math.round(device.battery.percent)}%`}
+          </span>
+        </div>
+      {/if}
+    </div>
+  {/if}
+
+  {#if device.controls.length}
+    <ControlGrid {bridge} {device} {disabled} {send} {onchange} />
   {/if}
 
   {#if error}<p class="error">{error}</p>{/if}
@@ -361,7 +417,50 @@
 
   .sensors {
     display: flex;
-    gap: 20px;
+    flex-wrap: wrap;
+    gap: 12px 32px;
+  }
+
+  .reading {
+    display: grid;
+    gap: 2px;
+  }
+
+  .value.alert {
+    color: var(--accent-ink);
+  }
+
+  .value.low {
+    color: var(--negative);
+  }
+
+  .bell {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 12px;
+  }
+
+  /* the bell push: it lights while somebody is at the door */
+  .chime {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    border: 1px solid var(--line);
+    background: var(--raised);
+    box-shadow: var(--highlight);
+    color: var(--muted);
+    transition:
+      background-color var(--medium) var(--ease),
+      color var(--medium) var(--ease);
+  }
+
+  .ringing .chime {
+    color: var(--on-accent);
+    background: var(--accent);
+    border-color: transparent;
   }
 
   .error {

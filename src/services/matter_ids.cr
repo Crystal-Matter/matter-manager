@@ -5,6 +5,22 @@ module App
     DESCRIPTOR       = 0x001D_u32
     DEVICE_TYPE_LIST =      0_u32
     PARTS_LIST       =      3_u32
+    TAG_LIST         =      4_u32
+
+    FIXED_LABEL = 0x0040_u32
+    LABEL_LIST  =      0_u32
+
+    # standard semantic tag namespaces, for the tags in a Descriptor's TagList
+    NAMESPACE_NUMBER   = 0x07_i64
+    NAMESPACE_POSITION = 0x08_i64
+    POSITION_LEFT      =    0_i64
+    POSITION_RIGHT     =    1_i64
+    POSITION_TOP       =    2_i64
+    POSITION_BOTTOM    =    3_i64
+    POSITION_MIDDLE    =    4_i64
+    # the row or column number is the tag's label
+    POSITION_ROW    = 5_i64
+    POSITION_COLUMN = 6_i64
 
     BASIC_INFORMATION = 0x0028_u32
     VENDOR_NAME       =      1_u32
@@ -74,6 +90,45 @@ module App
     RELATIVE_HUMIDITY       = 0x0405_u32
     MEASURED_VALUE          =      0_u32
 
+    POWER_SOURCE          = 0x002F_u32
+    BAT_PERCENT_REMAINING = 0x000C_u32
+    BAT_CHARGE_LEVEL      = 0x000E_u32
+
+    SWITCH              = 0x003B_u32
+    CURRENT_POSITION    =      1_u32
+    EVENT_INITIAL_PRESS =      1_u32
+
+    BOOLEAN_STATE = 0x0045_u32
+    STATE_VALUE   =      0_u32
+
+    OCCUPANCY_SENSING = 0x0406_u32
+    OCCUPANCY         =      0_u32
+
+    MEDIA_PLAYBACK = 0x0506_u32
+    CURRENT_STATE  =      0_u32
+    CMD_PLAY       =      0_u32
+    CMD_PAUSE      =      1_u32
+    CMD_STOP       =      2_u32
+
+    KEYPAD_INPUT              = 0x0509_u32
+    CMD_SEND_KEY              =      0_u32
+    KEYPAD_FEATURE_NAVIGATION =   0x01_i64
+    KEYPAD_FEATURE_LOCATION   =   0x02_i64
+    KEYPAD_FEATURE_NUMBERS    =   0x04_i64
+
+    # the keys of a remote control, by the names the API takes, with their
+    # HDMI-CEC codes, which Keypad Input sends
+    KEYS = {
+      "select" => 0x00, "up" => 0x01, "down" => 0x02, "left" => 0x03, "right" => 0x04,
+      "home" => 0x09, "menu" => 0x0A, "back" => 0x0D,
+      "0" => 0x20, "1" => 0x21, "2" => 0x22, "3" => 0x23, "4" => 0x24,
+      "5" => 0x25, "6" => 0x26, "7" => 0x27, "8" => 0x28, "9" => 0x29,
+      "enter" => 0x2B, "channel_up" => 0x30, "channel_down" => 0x31, "previous_channel" => 0x32,
+      "input" => 0x34, "info" => 0x35, "power" => 0x40, "volume_up" => 0x41, "volume_down" => 0x42,
+      "mute" => 0x43, "play" => 0x44, "stop" => 0x45, "pause" => 0x46, "rewind" => 0x48,
+      "fast_forward" => 0x49, "guide" => 0x53,
+    }
+
     # vendors of well known home controllers, to name the admins of a bridge
     VENDORS = {
       0x1349 => "Apple Home",
@@ -95,6 +150,13 @@ module App
       0x0103 => "On/off light switch",
       0x0104 => "Dimmer switch",
       0x000F => "Generic switch",
+      0x0022 => "Speaker",
+      0x0023 => "Casting video player",
+      0x0028 => "Video player",
+      0x0141 => "Audio doorbell",
+      0x0142 => "Camera",
+      0x0146 => "Chime",
+      0x0148 => "Doorbell",
       0x002B => "Fan",
       0x002D => "Air purifier",
       0x0072 => "Room air conditioner",

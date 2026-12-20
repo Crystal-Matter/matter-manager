@@ -162,6 +162,29 @@ export interface Fan {
   rock_setting: number | null;
 }
 
+// a semantic tag from the endpoint's Matter Descriptor
+export interface Tag {
+  manufacturer: number | null;
+  namespace: number;
+  tag: number;
+  label: string | null;
+}
+
+export interface Cell {
+  endpoint: number;
+  row: number;
+  column: number;
+}
+
+// where a device's controls go: from the bridge's tags, arranged in the
+// manager, or in order
+export interface Layout {
+  source: "tags" | "custom" | "auto";
+  columns: number;
+  rows: number;
+  cells: Cell[];
+}
+
 export interface Device {
   endpoint: number;
   name: string;
@@ -175,7 +198,17 @@ export interface Device {
   fan: Fan | null;
   temperature: number | null;
   humidity: number | null;
+  occupancy: boolean | null;
+  contact: boolean | null;
+  battery: { percent: number | null; level: "ok" | "warning" | "critical" } | null;
+  media: { state: "playing" | "paused" | "stopped" | "buffering" | null } | null;
+  keypad: { navigation: boolean; location: boolean; numbers: boolean } | null;
+  button: { pressed: boolean; last_pressed: number | null } | null;
+  tags: Tag[];
   parts: number[];
+  // labelled parts, each sent commands on its own endpoint
+  controls: Device[];
+  layout: Layout | null;
 }
 
 export interface EnvSetting {

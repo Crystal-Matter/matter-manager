@@ -111,6 +111,7 @@ abstract class App::Base < ActionController::Base
 
   @[AC::Route::Exception(App::Manifest::Invalid, status_code: HTTP::Status::UNPROCESSABLE_ENTITY)]
   @[AC::Route::Exception(App::DeviceCommand::Invalid, status_code: HTTP::Status::UNPROCESSABLE_ENTITY)]
+  @[AC::Route::Exception(App::DeviceLayout::Invalid, status_code: HTTP::Status::UNPROCESSABLE_ENTITY)]
   @[AC::Route::Exception(ArgumentError, status_code: HTTP::Status::BAD_REQUEST)]
   def invalid(error) : ErrorResponse
     ErrorResponse.new(error.message || "invalid request")

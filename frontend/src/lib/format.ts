@@ -44,6 +44,12 @@ export function duration(ms: number): string {
   return `${Math.floor(hours / 24)} days`;
 }
 
+// how long ago a time in epoch seconds was
+export function ago(seconds: number): string {
+  const elapsed = Date.now() - seconds * 1000;
+  return elapsed < 60000 ? "Just now" : `${duration(elapsed)} ago`;
+}
+
 export function shortRepository(url: string): string {
   return url.replace(/^https?:\/\/(www\.)?github\.com\//, "").replace(/\.git$/, "");
 }
@@ -67,6 +73,10 @@ export const MODE_NAMES: Record<string, string> = {
   high: "High",
   on: "On",
   smart: "Smart",
+  playing: "Playing",
+  paused: "Paused",
+  stopped: "Stopped",
+  buffering: "Buffering",
 };
 
 export function modeName(mode: string | null): string {

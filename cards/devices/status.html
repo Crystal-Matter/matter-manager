@@ -73,7 +73,7 @@
     };
     const text = (value) => String(value ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
     const degrees = (value) => value == null || value === undefined ? "–" : `${value.toFixed(1)}°`;
-    const MODES = { off: "Off", auto: "Auto", cool: "Cool", heat: "Heat", dry: "Dry", fan_only: "Fan", low: "Low", medium: "Medium", high: "High", on: "On", smart: "Smart" };
+    const MODES = { off: "Off", auto: "Auto", cool: "Cool", heat: "Heat", dry: "Dry", fan_only: "Fan", low: "Low", medium: "Medium", high: "High", on: "On", smart: "Smart", playing: "Playing", paused: "Paused", stopped: "Stopped", buffering: "Buffering" };
     const mode = (value) => value ? (MODES[value] || value) : "–";
     const ROCK = { 0: "Off", 1: "Left/right", 2: "Up/down", 3: "Both", 4: "Round" };
 
@@ -90,11 +90,22 @@
       }
       if (device.level?.current != null) facts.push(["Level", String(device.level.current)]);
       if (device.humidity != null) facts.push(["Humidity", `${device.humidity.toFixed(0)}%`]);
+      if (device.media) facts.push(["Playback", mode(device.media.state)]);
+      if (device.button) {
+        const pressed = device.button.last_pressed;
+        facts.push(["Last pressed", device.button.pressed ? "Now" : pressed == null ? "No recent press" : new Date(pressed * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })]);
+      }
+      if (device.occupancy != null) facts.push(["Motion", device.occupancy ? "Detected" : "Clear"]);
+      if (device.contact != null) facts.push(["Contact", device.contact ? "Closed" : "Open"]);
+      if (device.battery) facts.push(["Battery", device.battery.percent == null ? (device.battery.level === "ok" ? "OK" : "Low") : `${Math.round(device.battery.percent)}%`]);
+      for (const control of device.controls || []) {
+        if (control.on_off != null) facts.push([control.name, control.on_off ? "On" : "Off"]);
+      }
       return `
         <article class="device ${offline ? "offline" : ""}">
           <div>
             <div class="head"><span class="lamp ${offline ? "fault" : ""}"></span><h2>${text(device.name)}</h2></div>
-            <p class="meta" style="margin: 4px 0 0 20px">${text(device.types.join(" · ") || "Device")} · ep ${device.endpoint}</p>
+            <p class="meta" style="margin: 4px 0 0 20px">${text(device.types.join(" · ") || (device.controls?.length ? `${device.controls.length} controls` : "Device"))} · ep ${device.endpoint}</p>
           </div>
           ${offline ? `<p class="problem">The bridge can't reach this device</p>` : ""}
           ${t ? `<div class="readings">
