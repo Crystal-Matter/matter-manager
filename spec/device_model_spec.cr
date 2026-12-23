@@ -17,7 +17,7 @@ private def tv_controls : Array(App::MatterController::AttributeValue)
     value(3, App::Ids::BRIDGED_DEVICE_BASIC_INFORMATION, App::Ids::UNIQUE_ID, "controls-1"),
     value(3, App::Ids::BRIDGED_DEVICE_BASIC_INFORMATION, App::Ids::REACHABLE, true),
   ]
-  {"Power" => true, "Mute" => false, "Volume Up" => false}.each_with_index do |(name, on), index|
+  {"Power" => true, "Mute" => false, "Volume Up" => false}.each_with_index do |(name, enabled), index|
     endpoint = 4 + index
     values << value(endpoint, App::Ids::DESCRIPTOR, App::Ids::DEVICE_TYPE_LIST, types(0x0103))
     values << value(endpoint, App::Ids::DESCRIPTOR, App::Ids::TAG_LIST, [
@@ -25,7 +25,7 @@ private def tv_controls : Array(App::MatterController::AttributeValue)
       {"0" => 0xFFF1, "1" => 1, "2" => index + 1, "3" => name},
     ])
     values << value(endpoint, App::Ids::FIXED_LABEL, App::Ids::LABEL_LIST, [{"0" => "name", "1" => name}])
-    values << value(endpoint, App::Ids::ON_OFF, App::Ids::ON_OFF_ATT, on)
+    values << value(endpoint, App::Ids::ON_OFF, App::Ids::ON_OFF_ATT, enabled)
   end
   values
 end
