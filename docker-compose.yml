@@ -63,7 +63,8 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       # the server's accounts. All of /etc rather than its files: passwd replaces
       # /etc/shadow with a new file, which a mount of the file itself wouldn't see
-      - /etc:/host/etc:ro
+      # On a Mac install.sh points this at account files it writes
+      - "${ACCOUNTS_PATH:-/etc}:/host/etc:ro"
       # the same path inside and out: bridge compose files bind mount from it, and
       # Docker resolves those paths on the host
       - type: bind

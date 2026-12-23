@@ -2,11 +2,11 @@ version: 2.0
 shards:
   action-controller:
     git: https://github.com/spider-gazelle/action-controller.git
-    version: 9.6.1
+    version: 9.6.3
 
   ameba:
     git: https://github.com/crystal-ameba/ameba.git
-    version: 1.7.0
+    version: 1.7.1
 
   backtracer:
     git: https://github.com/sija/backtracer.cr.git
@@ -74,11 +74,11 @@ shards:
 
   lucky_router:
     git: https://github.com/luckyframework/lucky_router.git
-    version: 0.6.2+git.commit.0d3818b742226b8b0130e241db517abab798a9db
+    version: 0.6.3+git.commit.bdb077846836cb7e5b60608f8917e02794e06f0a
 
   matter:
     git: https://github.com/crystal-matter/matter.git
-    version: 0.2.0+git.commit.dc558cf49b8ba0d1d21a9f0689ba436cf1fb3a96
+    version: 0.2.0+git.commit.1a7fa12d5c67686411fe37ce7881ef5123962c88
 
   multi_auth:
     git: https://github.com/msa7/multi_auth.git

@@ -46,6 +46,11 @@ file=${file:-"$PWD/matter-manager-backup-$(date +%Y%m%d-%H%M).tar.gz"}
 case "$file" in /*) ;; *) file="$PWD/$file" ;; esac
 
 [ -f "$INSTALL_DIR/.env" ] || fail "there's no manager in $INSTALL_DIR, set INSTALL_DIR to where its .env is"
+# on a Mac the manager runs in the Colima virtual machine install.sh created
+if [ "$(uname -s)" = Darwin ]; then
+  unset DOCKER_HOST
+  export DOCKER_CONTEXT=colima-matter
+fi
 docker info >/dev/null 2>&1 || fail "you can't use Docker, run this as the user who installed the manager"
 MANAGER_HOME=$(sed -n 's/^MANAGER_HOME=//p' "$INSTALL_DIR/.env" | tail -n 1)
 MANAGER_HOME=${MANAGER_HOME:-/opt/matter-manager}
@@ -98,8 +103,14 @@ INFO
 say "Writing $file"
 umask 077
 # the home directory goes in as matter-backup/home, symlink targets stay as they are
-tar -czf "$partial" -C "$stage" matter-backup \
-  -C "$MANAGER_HOME" --exclude=./backups --exclude=./.restore --transform='s,^\.,matter-backup/home,S' . ||
+set -- --exclude=./backups --exclude=./.restore --transform='s,^\.,matter-backup/home,S'
+if tar --version | grep -q bsdtar; then
+  # macOS's tar, without the ._ files it adds for extended attributes. The ^ keeps
+  # it from leaving out folders of the same name inside bridges
+  export COPYFILE_DISABLE=1
+  set -- --no-xattrs --exclude='^./backups' --exclude='^./.restore' -s ',^\.,matter-backup/home,S'
+fi
+tar -czf "$partial" -C "$stage" "$@" matter-backup -C "$MANAGER_HOME" . ||
   fail "couldn't read every file in $MANAGER_HOME, run it with sudo -E sh backup.sh to read files bridges wrote as other users"
 # replaces an earlier backup with the same name only once this one is complete
 mv "$partial" "$file"

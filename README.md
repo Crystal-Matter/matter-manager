@@ -16,6 +16,8 @@ Runs [Crystal-Matter](https://github.com/Crystal-Matter) bridges on a home serve
 
 ## Install on Debian or Ubuntu
 
+To install on a Mac instead, see [Install on a Mac](#install-on-a-mac).
+
 ### What you need
 
 - **A 64-bit server** running Debian 12 or newer, Ubuntu 22.04 or newer, or 64-bit Raspberry Pi OS. Images are published for amd64 and arm64, so 32-bit Raspberry Pi OS won't run them. A Raspberry Pi 4 or 5 is plenty.
@@ -103,6 +105,49 @@ sh install.sh
 
 It downloads the latest compose file, keeping the previous one as `docker-compose.yml.previous` if it changed, and pulls the latest image. It keeps your settings in `.env` and only adds ones that are missing. Bridges keep running while the manager restarts.
 
+## Install on a Mac
+
+Docker on a Mac runs in a Linux virtual machine. Matter's multicast DNS has to reach that machine from your network, and Docker Desktop doesn't pass it on, so home controllers would never find the bridges. The install script uses [Colima](https://github.com/abiosoft/colima) instead, to create a virtual machine that joins your network with its own address. It sits beside Docker Desktop and doesn't change it.
+
+You need:
+
+- **macOS 13 or newer**, on Apple silicon or Intel, and [Homebrew](https://brew.sh).
+- **Ethernet, preferably.** Many Wi-Fi networks refuse a second address from one computer.
+- **A Mac that stays on.** Bridges stop responding while it sleeps. `sudo pmset -a sleep 0` keeps it awake, and `sudo pmset -a autorestart 1` starts it again after a power cut.
+
+Run the same script as your own user:
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/Crystal-Matter/matter-manager/main/scripts/install.sh
+sh install.sh
+```
+
+It installs what's missing with Homebrew, creates the virtual machine, named `matter`, and asks you to choose a password for the manager. Then it prints the manager's address. What differs from a Linux server:
+
+- **The address is the virtual machine's**, not the Mac's or `localhost`. Reserve it in your router so it doesn't change.
+- **You sign in with your Mac username and the password you chose**, as Linux can't check a Mac's own passwords. `sh install.sh --password` changes it, and upgrades the manager too.
+- **Everything is in `~/matter-manager`**, with bridges and the manager's state in its `home` folder. The virtual machine only sees your home folder, so `MANAGER_HOME` has to be inside it.
+- **It starts with the Mac**, with nobody logged in, from a LaunchDaemon that runs as you. With FileVault on, someone has to unlock the disk after a restart first. If it doesn't start, `~/Library/Logs/matter-manager.log` shows why.
+- **The script picks the network interface** that reaches the internet. Set another when first installing, like `LAN_INTERFACE=en1 sh install.sh`.
+
+Docker commands need to be pointed at the virtual machine:
+
+```sh
+export DOCKER_CONTEXT=colima-matter
+cd ~/matter-manager && docker compose logs
+```
+
+Colima lets members of the Mac's `staff` group, which is every user, start its network helper without a password, in `/etc/sudoers.d/colima`.
+
+To check that multicast DNS reaches the virtual machine, this should list other devices on your network:
+
+```sh
+docker --context colima-matter run --rm --network host alpine \
+  sh -c 'apk add -q tcpdump && timeout 20 tcpdump -ni col0 -c 20 udp port 5353'
+```
+
+See [Uninstalling](#uninstalling) to remove it.
+
 ## Backups and moving to a new server
 
 A backup holds everything needed to bring the manager back, on this server or another, in one file:
@@ -164,6 +209,17 @@ This keeps a week of backups, one for each weekday. backup.sh replaces last week
 
 Home controllers find the bridges at the new server's address by themselves, nothing needs pairing again. On the old server, the manager and bridges stay stopped, even after a restart, so it can go back into service by running `cd ~/matter-manager && docker compose up -d` and starting the bridges in the manager.
 
+## Uninstalling
+
+Remove the bridges from your home apps first, as they can't be reached afterwards. Then, on the server or Mac:
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/Crystal-Matter/matter-manager/main/scripts/uninstall.sh
+sh uninstall.sh
+```
+
+It lists what it will delete and asks before it does: the manager, its bridges, their images, settings and pairings, and the backups on that computer. On a Mac it deletes the virtual machine and the startup service too. `--keep-data` keeps the settings, bridges, pairings and backups, for `install.sh` to pick up again. Docker stays installed, and so does Colima on a Mac.
+
 ## Configuration
 
 Settings go in `.env` next to `docker-compose.yml`. Run `docker compose up -d` after changing them.
@@ -173,6 +229,7 @@ Settings go in `.env` next to `docker-compose.yml`. Run `docker compose up -d` a
 | `MANAGER_HOME` | Bridges, their configuration and the manager's state. Mounted at the same path inside the container, because bridge compose files bind mount from it | `/opt/matter-manager` |
 | `DOCKER_GID` | The group that owns `/var/run/docker.sock` | `999` |
 | `SHADOW_GID` | The server's `shadow` group, which can read `/etc/shadow`, for signing in with the server's accounts | `42` |
+| `ACCOUNTS_PATH` | The folder with the `passwd`, `shadow` and `group` files people sign in with. `install.sh` sets it on a Mac | `/etc` |
 | `LOCAL_SIGN_IN` | `false` turns off signing in with the server's accounts | `true` |
 | `LOCAL_SIGN_IN_GROUP` | Only members of this group on the server can sign in with their account, like `matter` | anyone with a login account |
 | `MATTER_UID`, `MATTER_GID` | The user the manager and its bridges run as | `1000` |
